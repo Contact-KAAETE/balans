@@ -21,23 +21,24 @@
     mk({ name: 'Ultramodern exclusief goud', main: '#e0b23a', dark: '#7a5a10', light: '#ffe9a0', shell: '#e8be4a', shellD: '#9a7420', body: '#1a1612', bodyD: '#0a0806', hose: '#e0b23a', spring: '#ffd34a', orb: '#ffe9a0', orbGlow: '#ffd34a', eye: '#ffd34a', eyeKind: 'pixel', neon: '#ffd34a' }),
   ];
   const PAL = { wood: STAGES[0], brass: STAGES[5] };
-  const MAX_TOTAL = 17; // 5 + 4 + 4 + 4 upgrade tiers
+  const CATS = ['counterweight', 'arm', 'joint', 'foot', 'aero', 'core'];
+  const MAX_TOTAL = 18; // 6 categories x 3 purchasable tiers
 
   function materials(up) {
     up = up || {};
-    const g = up.gyro || 0, f = up.foot || 0, a = up.arms || 0, p = up.prop || 0;
-    const total = g + f + a + p;
+    const tier = k => Math.max(0, Math.min(3, up[k] || 0));
+    const total = CATS.reduce((t, k) => t + tier(k), 0);
     const stage = Math.min(10, 1 + Math.round(total * 9 / MAX_TOTAL));
     const P = STAGES[stage - 1];
     return {
       stage, name: P.name, total,
       body: P, wheel: P, arms: P, prop: P, head: P,
-      gyroRings: 1 + Math.min(3, g), propBlades: p >= 4 ? 4 : p >= 2 ? 3 : 2,
+      gyroRings: 1 + tier('core'), propBlades: 2 + Math.min(2, tier('aero')),
     };
   }
   // Fewest total upgrades needed to reach each stage.
   function totalForStage(n) { for (let t = 0; t <= MAX_TOTAL; t++) if (1 + Math.round(t * 9 / MAX_TOTAL) >= n) return t; return MAX_TOTAL; }
-  const DEFAULT_MAT = materials({ gyro: 2, foot: 2, arms: 2, prop: 3 });
+  const DEFAULT_MAT = materials({ counterweight: 1, arm: 2, joint: 2, foot: 2, aero: 2, core: 1 });
 
   const LAYOUT = {
     wheel: { x: 0, y: 26 }, body: { x: 0, y: -14 }, head: { x: 0, y: -62 },

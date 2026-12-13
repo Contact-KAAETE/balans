@@ -26,7 +26,11 @@
     let sv = null;
     try { sv = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (_) {}
     if (!sv || sv.v !== 1) sv = { v: 1, id: newId(), coins: 0, upgrades: {}, levels: {}, updatedAt: 0 };
-    sv.upgrades = Object.assign({ gyro: 0, foot: 0, arms: 0, prop: 0 }, sv.upgrades);
+    const old = sv.upgrades || {};
+    if ('gyro' in old || 'prop' in old || 'arms' in old) { // first prototype's upgrade names
+      sv.upgrades = { core: Math.min(3, old.gyro || 0), foot: Math.min(3, old.foot || 0), arm: Math.min(3, old.arms || 0), aero: Math.min(3, old.prop || 0) };
+    }
+    sv.upgrades = Object.assign({ counterweight: 0, arm: 0, joint: 0, foot: 0, aero: 0, core: 0 }, sv.upgrades);
     sv.levels = sv.levels || {};
     return sv;
   }
@@ -467,26 +471,21 @@
     shop.open = false; $('shop').hidden = true;
     if (shop.from === 'overlay') $('overlay').hidden = false;
   }
-  function effectText(u, tier) {
-    if (u.id === 'gyro') return `Tegenkracht +${12 * tier}%`;
-    if (u.id === 'foot') return `Demping +${25 * tier}%`;
-    if (u.id === 'arms') return `Draaglast ${(1.3 + 0.2 * tier).toFixed(1).replace('.', ',')} kg per arm`;
-    return `Wind −${6 * tier}%`;
-  }
+  const TIER_NAME = ['Eenvoudig', 'Middenklasse', 'Geavanceerd', 'Zeer exclusief'];
   function renderShop() {
     $('shop-coins').textContent = save.coins;
     const list = $('shop-list'); list.innerHTML = '';
-    for (const u of S.UPGRADES) {
-      const tier = save.upgrades[u.id] || 0, max = u.costs.length, cost = u.costs[tier];
+    for (const cat of S.PART_CATS) {
+      const tier = save.upgrades[cat.id] || 0, cur = cat.parts[tier], nxt = cat.parts[tier + 1];
       const row = document.createElement('div'); row.className = 'up';
-      const dots = u.costs.map((_, k) => `<i class="${k < tier ? 'on' : ''}"></i>`).join('');
-      const label = tier >= max ? 'MAX' : `<span class="coin"></span>${cost}`;
-      row.innerHTML = `<div class="nm">${u.name}</div><button class="btn buy" type="button">${label}</button>
-        <div class="ds">${u.desc}. Nu: ${tier ? effectText(u, tier) : 'basis'}${tier < max ? ' → ' + effectText(u, tier + 1) : ''}</div>
+      const dots = cat.parts.map((_, k) => `<i class="${k <= tier ? 'on' : ''}"></i>`).join('');
+      const label = nxt ? `<span class="coin"></span>${nxt.cost}` : 'MAX';
+      row.innerHTML = `<div class="nm">${cat.name} <span class="tier">${TIER_NAME[tier]}</span></div><button class="btn buy" type="button">${label}</button>
+        <div class="ds">${cat.desc}. Nu: ${cur.name}${nxt ? ' → ' + nxt.name : ''}</div>
         <div class="dots">${dots}</div>`;
       const b = row.querySelector('.buy');
-      b.disabled = tier >= max || save.coins < cost;
-      b.addEventListener('click', () => buy(u));
+      b.disabled = !nxt || save.coins < nxt.cost;
+      b.addEventListener('click', () => buy(cat));
       list.appendChild(row);
     }
     const nextAt = mat.stage < 10 ? Pilo.totalForStage(mat.stage + 1) - mat.total : 0;
@@ -502,10 +501,10 @@
       lv.appendChild(b);
     });
   }
-  function buy(u) {
-    const tier = save.upgrades[u.id] || 0, cost = u.costs[tier];
-    if (cost === undefined || save.coins < cost) { sfx.deny(); return; }
-    save.coins -= cost; save.upgrades[u.id] = tier + 1; persist();
+  function buy(cat) {
+    const tier = save.upgrades[cat.id] || 0, nxt = cat.parts[tier + 1];
+    if (!nxt || save.coins < nxt.cost) { sfx.deny(); return; }
+    save.coins -= nxt.cost; save.upgrades[cat.id] = tier + 1; persist();
     mat = Pilo.materials(save.upgrades);
     [784, 988, 1319].forEach((f, k) => setTimeout(() => tone(f, 0.25, 'triangle', 0.1), k * 70));
     shopFlash = 1;
@@ -868,6 +867,7 @@
     const rec = lvSave(level.id), first = rec.completions === 0;
     let earn = first ? level.reward + 15 * stars : 5 * stars;
     if (!first && stars > rec.stars) earn += 15 * (stars - rec.stars);
+    earn = Math.round(earn * (sim.level.coinMul || 1));
     rec.completions++; rec.stars = Math.max(rec.stars, stars); rec.bestGreen = Math.max(rec.bestGreen, Math.round(green * 100) / 100);
     save.coins += earn; persist();
     setTimeout(() => { updateCoins(true); tone(1175, 0.2, 'triangle', 0.1); }, 1200);
@@ -943,6 +943,6 @@
   window.addEventListener('resize', resize);
   window.addEventListener('orientationchange', () => setTimeout(resize, 150));
   if (window.visualViewport) window.visualViewport.addEventListener('resize', resize);
-  window.__balans = { place, start, retry, tut, setLevel, openShop, closeShop, buy: id => buy(S.UPGRADES.find(u => u.id === id)), save, get sim() { return sim; }, get phase() { return phase; }, get level() { return level; }, fx };
+  window.__balans = { place, start, retry, tut, setLevel, openShop, closeShop, buy: id => buy(S.PART_CATS.find(c => c.id === id)), save, get sim() { return sim; }, get phase() { return phase; }, get level() { return level; }, fx };
   requestAnimationFrame(frame);
 })();

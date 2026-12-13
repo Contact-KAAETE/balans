@@ -69,22 +69,64 @@
     },
   ];
 
-  // Upgrades for Pilo. Each tier changes his balance and his look. Prices rise steeply.
-  const UPGRADES = [
-    { id: 'gyro', name: 'Gyroscoop', desc: 'Sterkere tegenkracht', costs: [40, 100, 220, 450, 900] },
-    { id: 'foot', name: 'Veervoet', desc: 'Dempt het zwiepen', costs: [30, 80, 180, 380] },
-    { id: 'arms', name: 'Armen', desc: '+0,2 kg draaglast per arm', costs: [30, 80, 180, 380] },
-    { id: 'prop', name: 'Propeller', desc: 'Draait tegen de wind in', costs: [60, 150, 320, 650] },
+  // Pilo's parts: 6 categories x 4 tiers (eenvoudig, middenklasse, geavanceerd, zeer exclusief).
+  // Counterweight, arm, joint and foot values come from Martin's parts JSON. Aero and core are placeholders
+  // until he sends them. Pilo starts with tier 1 of everything; tiers 2-4 are bought with balance coins.
+  const P4 = (cat, rows) => rows.map(([id, name, mass, maxStress, damping, flexibility, cost], tier) => ({ id, category: cat, tier, name, mass, maxStress, damping, flexibility, cost }));
+  const PART_CATS = [
+    { id: 'counterweight', name: 'Contragewicht', desc: 'Vangt windvlagen op', parts: P4('counterweight', [
+      ['cw_wood_block', 'Houten contragewicht', 4.0, 35, 0.15, 0.05, 10],
+      ['cw_iron_disc', 'Gietijzeren schijf', 7.5, 90, 0.35, 0.05, 25],
+      ['cw_tungsten_damper', 'Tungsten dempingsmassa', 11.0, 180, 0.72, 0.10, 55],
+      ['cw_gold_mag', '24k magnetische kern', 14.0, 320, 0.94, 0.15, 110]]) },
+    { id: 'arm', name: 'Armen', desc: 'Hoeveel elke arm kan tillen', parts: P4('arm', [
+      ['arm_timber', 'Houten uitlegger', 1.4, 40, 0.20, 0.25, 8],
+      ['arm_brass_tele', 'Telescopische messing arm', 2.2, 110, 0.40, 0.20, 22],
+      ['arm_carbon_torsion', 'Carbon torsie-arm', 1.1, 220, 0.75, 0.18, 50],
+      ['arm_platinum_laser', 'Platina adaptieve arm', 1.6, 360, 0.92, 0.12, 100]]) },
+    { id: 'joint', name: 'Scharnieren & veren', desc: 'Minder zwiepen', parts: P4('joint', [
+      ['joint_peg_rope', 'Houten pen & touw', 0.5, 30, 0.25, 0.70, 6],
+      ['joint_hydraulic', 'Hydraulische demper', 1.8, 105, 0.65, 0.45, 24],
+      ['joint_mag_spring', 'Magnetische veerlagering', 1.3, 210, 0.85, 0.55, 52],
+      ['joint_gyro_gem', 'Gyroscopische robijn-kardan', 1.5, 350, 0.97, 0.40, 115]]) },
+    { id: 'foot', name: 'Voet', desc: 'Grip: hij mag verder kantelen', parts: P4('foot', [
+      ['foot_wood_wheel', 'Houten wielvoet', 1.8, 45, 0.15, 0.15, 10],
+      ['foot_rubber_spring', 'Geveerde gripvoet', 2.6, 120, 0.55, 0.35, 26],
+      ['foot_auto_level', 'Zelfnivellerende steun', 3.0, 230, 0.82, 0.30, 58],
+      ['foot_mag_ring', 'Zwevende stabilisatiering', 2.1, 380, 0.96, 0.50, 130]]) },
+    { id: 'aero', name: 'Aerodynamica', desc: 'Minder last van wind', parts: P4('aero', [
+      ['aero_wood_vane', 'Houten windvaan', 0.3, 30, 0.10, 0.50, 8],
+      ['aero_spoilers', 'Klapbare spoilers', 0.6, 90, 0.35, 0.40, 24],
+      ['aero_lamellae', 'Lamellen-schilden', 0.8, 200, 0.60, 0.35, 54],
+      ['aero_vector', 'Actieve vectordeflectoren', 0.7, 340, 0.85, 0.30, 120]]) },
+    { id: 'core', name: 'Sensoren & kern', desc: 'Sterkere gyroscoop', parts: P4('core', [
+      ['core_spirit', 'Waterpas & basisgyro', 0.6, 30, 0.10, 0.10, 8],
+      ['core_strain', 'Spanningsmeters & gyroscoop', 0.9, 100, 0.35, 0.10, 26],
+      ['core_predict', 'Voorspellende windbuffer', 1.0, 210, 0.65, 0.10, 56],
+      ['core_quantum', 'Holografische kwantumkern', 0.8, 360, 0.90, 0.10, 125]]) },
   ];
+  const MAX_TIER = 3;
+  const partOf = (cat, up) => PART_CATS.find(c => c.id === cat).parts[Math.max(0, Math.min(MAX_TIER, (up || {})[cat] || 0))];
+
+  // Turn the chosen parts into physics. At tier 1 of everything the level plays exactly as designed.
   function applyUpgrades(level, up) {
     up = up || {};
+    const cw = partOf('counterweight', up), arm = partOf('arm', up), jt = partOf('joint', up),
+      ft = partOf('foot', up), ae = partOf('aero', up), co = partOf('core', up);
     const P = { ...level.pilo };
-    P.gyroMax *= 1 + 0.12 * (up.gyro || 0);
-    P.kd *= 1 + 0.25 * (up.foot || 0);
-    P.kp *= 1 + 0.05 * (up.foot || 0);
-    const hands = level.hands.map(h => ({ ...h, cap: h.cap + 0.2 * (up.arms || 0) }));
-    const windMul = 1 - 0.06 * (up.prop || 0);
-    return { ...level, pilo: P, hands, windMul };
+    const base = k => PART_CATS.find(c => c.id === k).parts[0];
+    P.kd *= 1 + 0.9 * (jt.damping - base('joint').damping);                   // joints: less swinging
+    P.gyroMax *= 1 + 0.55 * (co.damping - base('core').damping);              // core: stronger gyro
+    P.extraI = (cw.mass - base('counterweight').mass) * 250;                  // counterweight: slower, steadier
+    P.damp = 30 + 90 * (ft.damping - base('foot').damping);                   // foot: soaks up motion
+    const gustMul = 1 - 0.55 * (cw.damping - base('counterweight').damping);  // counterweight: catches gusts
+    const windMul = 1 - 0.3 * (ae.damping - base('aero').damping);            // aero: less wind
+    const capMul = Math.pow(arm.maxStress / base('arm').maxStress, 0.35);     // arms: how much they lift
+    const failAngle = level.failAngle + 6 * (ft.damping - base('foot').damping) / 0.81; // foot grip
+    const swayStress = 0.6 * (1 - 0.6 * (arm.damping - base('arm').damping));
+    const hands = level.hands.map(h => ({ ...h, cap: h.cap * capMul }));
+    const coinMul = co.tier === MAX_TIER ? 1.25 : 1;
+    return { ...level, pilo: P, hands, windMul, gustMul, failAngle, swayStress, coinMul };
   }
 
   function gustProfile(t) {
@@ -92,9 +134,10 @@
   }
   function windTorque(level, t) {
     const w = level.wind, ramp = Math.min(1, t / 2), mul = level.windMul || 1;
-    if (w.mode === 'sweep') return mul * ramp * (w.base + w.amp * Math.sin(t * 2 * Math.PI / w.period)) * (1 + w.gust * gustProfile(t));
+    const gust = w.gust * (level.gustMul || 1);
+    if (w.mode === 'sweep') return mul * ramp * (w.base + w.amp * Math.sin(t * 2 * Math.PI / w.period)) * (1 + gust * gustProfile(t));
     const s = w.from === 'right' ? -1 : 1;
-    return mul * s * w.base * ramp * (1 + w.gust * gustProfile(t));
+    return mul * s * w.base * ramp * (1 + gust * gustProfile(t));
   }
 
   function createSim(baseLevel, placements, upgrades) {
@@ -111,7 +154,7 @@
 
   function inertia(sim) {
     const P = sim.level.pilo;
-    let I = P.mass * P.comH * P.comH;
+    let I = P.mass * P.comH * P.comH + (P.extraI || 0);
     for (const a of Object.values(sim.arms)) if (a.item && !a.broken) I += a.item.mass * (a.x * a.x + a.y * a.y);
     return I / 100;
   }
@@ -138,14 +181,14 @@
     if (!sat) sim.integ += sim.theta * dt;
     if (sim.state !== 'running') u = 0;
     sim.gyro = u;
-    const acc = (G + W + u - 30 * sim.omega) / inertia(sim);
+    const acc = (G + W + u - (P.damp || 30) * sim.omega) / inertia(sim);
     sim.omega += acc * dt;
     sim.theta += sim.omega * dt;
 
     // Arms: load against capacity, a bit more when he is swaying.
     for (const a of Object.values(sim.arms)) {
       if (!a.item || a.broken) { a.stress = 0; continue; }
-      const s = (a.item.mass / a.cap) * (0.85 + Math.min(0.4, Math.abs(sim.omega) * 0.6));
+      const s = (a.item.mass / a.cap) * (0.85 + Math.min(0.4, Math.abs(sim.omega) * (L.swayStress || 0.6)));
       a.stress = a.stress * 0.9 + s * 0.1;
       if (a.stress > 1 && sim.state === 'running') {
         a.over += dt;
@@ -165,7 +208,7 @@
     }
   }
 
-  const api = { DEG, STEPS, SCALE, step, LEVELS, UPGRADES, applyUpgrades, createSim, windTorque, gustProfile, colourStep };
+  const api = { DEG, STEPS, SCALE, step, LEVELS, PART_CATS, MAX_TIER, partOf, applyUpgrades, createSim, windTorque, gustProfile, colourStep };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.BalansSim = api;
 })(typeof window !== 'undefined' ? window : globalThis);

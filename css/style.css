@@ -215,3 +215,4 @@ canvas#game { position: fixed; inset: 0; width: 100%; height: 100%; display: blo
   .shop-preview canvas { width: 110px; height: 125px; }
   .shop-preview { flex-basis: 115px; }
 }
+.up .nm .tier { font-size: 10px; font-weight: 600; color: #ffd27a; letter-spacing: .12em; text-transform: uppercase; margin-left: 6px; }
