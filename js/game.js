@@ -1057,16 +1057,27 @@
     drawWindEdge(windS, t);
     drawDragGhost();
   }
-  // ---------- intro: Martin's promo video as title screen ----------
-  (function intro() {
-    const box = $('intro'), v = $('intro-video');
-    v.loop = true;
-    const p = v.play(); if (p && p.catch) p.catch(() => {});
-    $('intro-sound').addEventListener('click', e => { e.stopPropagation(); v.muted = !v.muted; if (!v.muted) { v.currentTime = 0; v.play().catch(() => {}); } soundLabel(); });
-    function soundLabel() { $('intro-sound').textContent = T(v.muted ? 'intro.sound_on' : 'intro.sound_off'); }
-    soundLabel(); I18N.onChange(soundLabel);
+  // ---------- start screen (Martin's art); the promo video plays from the options ----------
+  (function startScreen() {
+    const box = $('intro');
+    const leave = () => { audio(); tryLockLandscape(); box.hidden = true; resize(); };
+    const label = () => {
+      $('start-lv-n').textContent = T('start.level', { n: level.id });
+      $('start-lv-name').textContent = T('lv.' + level.id);
+    };
+    label(); I18N.onChange(label); window.__startLabel = label;
+    $('intro-play').addEventListener('click', e => { e.stopPropagation(); leave(); });
+    $('start-up').addEventListener('click', e => { e.stopPropagation(); leave(); openShop(); });
+    $('start-lv').addEventListener('click', e => { e.stopPropagation(); leave(); openShop(); setTimeout(() => $('shop-levels').scrollIntoView({ block: 'nearest' }), 50); });
     $('intro-opt').addEventListener('click', e => { e.stopPropagation(); openOptions(); });
-    $('intro-play').addEventListener('click', e => { e.stopPropagation(); audio(); tryLockLandscape(); v.pause(); box.hidden = true; resize(); });
+    const v = $('intro-video');
+    const endPromo = () => { v.pause(); $('promo').hidden = true; };
+    window.playPromo = () => {
+      $('promo').hidden = false; v.currentTime = 0; v.muted = muted;
+      const p = v.play(); if (p && p.catch) p.catch(() => { v.muted = true; v.play().catch(endPromo); });
+    };
+    v.addEventListener('ended', endPromo);
+    $('promo-skip').addEventListener('click', e => { e.stopPropagation(); endPromo(); });
   })();
 
   // Portrait on a phone: show Pilo on the rotate screen and try to lock landscape where the browser allows it.
@@ -1147,8 +1158,7 @@
   });
   $('opt-close').addEventListener('click', () => { $('options').hidden = true; });
   $('opt-intro').addEventListener('click', () => {
-    $('options').hidden = true; const v = $('intro-video');
-    $('intro').hidden = false; v.currentTime = 0; v.play().catch(() => {});
+    $('options').hidden = true; window.playPromo();
   });
   $('btn-opt').addEventListener('click', () => { if (phase !== 'run') openOptions(); });
   I18N.onChange(() => {
@@ -1164,6 +1174,7 @@
   levelIdx = Math.max(0, S.LEVELS.findIndex((L, i) => unlocked(i) && !(save.levels[L.id] || {}).completions));
   if (levelIdx < 0 || !S.LEVELS[levelIdx]) levelIdx = 0;
   level = S.LEVELS[levelIdx];
+  window.__startLabel();
   $('lvl-num').textContent = level.id;
   $('lvl-name').textContent = T('lv.' + level.id);
   buildTray();

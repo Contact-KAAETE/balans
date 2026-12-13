@@ -304,3 +304,29 @@ canvas#game { position: fixed; inset: 0; width: 100%; height: 100%; display: blo
 .offer .arr { color: #ffd27a; animation: blink .6s infinite; }
 .offer i { position: absolute; left: 0; bottom: 0; height: 3px; background: #ffd27a; }
 .offer i.late { background: var(--red); }
+
+/* start screen (Martin's art, 2026-12-13): text-free background, brass PILO logo, wooden plates with localized text */
+.start { background: #e8c890; }
+.st-bg { position: absolute; inset: -2%; background: url(../img/ui/start-bg.webp) center / cover no-repeat; animation: stDrift 24s ease-in-out infinite alternate; }
+@keyframes stDrift { from { transform: scale(1) translate(0, 0); } to { transform: scale(1.04) translate(-1%, -0.6%); } }
+.st-logo { position: absolute; left: 47%; top: calc(3vh + var(--safe-t)); width: min(34vw, 62vh); transform: translateX(-50%);
+  filter: drop-shadow(0 6px 10px rgba(60,30,5,.45)); animation: logoIn 1s cubic-bezier(.2,.9,.3,1.25) both .15s, logoBob 3.4s ease-in-out 1.2s infinite; pointer-events: none; }
+@keyframes logoIn { from { opacity: 0; transform: translateX(-50%) translateY(-30px) scale(.8); } }
+@keyframes logoBob { 50% { transform: translateX(-50%) translateY(-5px) rotate(-1deg); } }
+.st-row { position: absolute; left: calc(4vw + var(--safe-l)); bottom: calc(5vh + var(--safe-b)); display: flex; align-items: center; gap: 1.2vw; }
+.plate { position: relative; border: 0; padding: 0; cursor: pointer; background: url(../img/ui/plate1.webp) center / 100% 100% no-repeat;
+  width: min(15vw, 30vh); aspect-ratio: 394 / 240; color: #fbe9c4; font: inherit; font-weight: 900; font-size: clamp(13px, 2.1vw, 22px);
+  letter-spacing: .03em; text-shadow: 0 2px 0 #4a2a10, 0 0 8px rgba(40,20,5,.6); filter: drop-shadow(0 6px 8px rgba(40,20,5,.45));
+  transition: transform .12s; -webkit-tap-highlight-color: transparent; }
+.plate:active { transform: scale(.95) translateY(2px); }
+.plate span { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; padding: 0 12%; line-height: 1.05; }
+.plate small { font-size: .62em; font-weight: 700; opacity: .9; margin-top: 2px; }
+#start-lv { background-image: url(../img/ui/plate2.webp); }
+.plate.play { background-image: url(../img/ui/play.webp); width: min(22vw, 44vh); aspect-ratio: 544 / 240; animation: playPulse 2.2s ease-in-out infinite; }
+.plate.play span { padding-top: 0; justify-content: flex-end; padding-bottom: 7%; font-size: .0px; } /* the plate's own triangle is the label: language-free */
+@keyframes playPulse { 50% { transform: scale(1.04); } }
+.plate.gear { position: absolute; right: calc(2.5vw + var(--safe-r)); top: calc(3vh + var(--safe-t)); width: min(7vw, 15vh); aspect-ratio: 1; background-image: url(../img/ui/gear.webp); }
+.promo { position: fixed; inset: 0; z-index: 45; background: #000; }
+.promo[hidden] { display: none; }
+.promo video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.promo-skip { position: absolute; right: calc(14px + var(--safe-r)); bottom: calc(14px + var(--safe-b)); height: 40px; font-size: 14px; }

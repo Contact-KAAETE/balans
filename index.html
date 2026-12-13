@@ -10,6 +10,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <title>Balans</title>
   <meta name="claude:search" content="Balans is a minimalist physics puzzle game in a fixed side view. The player chooses which object Pilo, a little balance robot on one spring foot (wooden at first, upgradable with earned balance coins to brass, steel and an ultra-modern robot), holds in his left or right hand so he stays upright against the wind, within a budget. Warm home settings (workshop, living room with an oscillating fan); neon only for wind streaks and a 15-step green-to-red balance bar. Arms can break when overloaded. A physics balance puzzle.">
+  <link rel="preload" as="image" href="img/ui/start-bg.webp">
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -119,16 +120,20 @@
     </div>
   </div>
 
-  <div class="intro" id="intro">
-    <video id="intro-video" src="video/intro.mp4" playsinline muted autoplay preload="auto"></video>
-    <div class="intro-shade"></div>
-    <div class="intro-title">
-      <div class="it-main">BALANS</div>
-      <div class="it-sub" data-i18n="intro.with">met Pilo</div>
+  <div class="intro start" id="intro">
+    <div class="st-bg"></div>
+    <img class="st-logo" src="img/ui/logo.webp" alt="Pilo">
+    <div class="st-row">
+      <button class="plate play" id="intro-play" type="button" data-i18n-aria="start.play" aria-label="Spelen"><span data-i18n="start.play">Spelen</span></button>
+      <button class="plate" id="start-up" type="button"><span data-i18n="start.upgrades">Upgrades</span></button>
+      <button class="plate" id="start-lv" type="button"><span><b id="start-lv-n">Level 1</b><small id="start-lv-name"></small></span></button>
     </div>
-    <button class="btn go intro-play" id="intro-play" type="button" data-i18n="start.play">SPELEN</button>
-    <button class="intro-opt" id="intro-opt" type="button" data-i18n-aria="start.options" aria-label="Opties">⚙</button>
-    <button class="intro-sound" id="intro-sound" type="button" aria-label="Geluid aan">🔈 geluid aan</button>
+    <button class="plate gear" id="intro-opt" type="button" data-i18n-aria="start.options" aria-label="Opties"></button>
+  </div>
+
+  <div class="promo" id="promo" hidden>
+    <video id="intro-video" src="video/intro.mp4" playsinline preload="none"></video>
+    <button class="btn ghost promo-skip" id="promo-skip" type="button" data-i18n="intro.skip">Overslaan</button>
   </div>
 
   <div class="stageup" id="stageup" hidden>
