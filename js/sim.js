@@ -1,195 +1,123 @@
-/* Balans — physics simulation (Matter.js). Shared by the game and the headless tuner. */
+/* Balans — balance model for Pilo. Pure JS, deterministic, also runs headless in Node for tuning.
+   Pilo stands on one spring foot on top of a post. Angle theta (rad): positive = leaning right.
+   Torques in "mass x world-unit" (g = 1). A gyroscope in his chest pushes back, up to gyroMax. */
 (function (root) {
-  const M = root.Matter || (typeof require !== 'undefined' ? require('matter-js') : null);
-  const { Engine, Bodies, Body, Composite, Constraint, Vector } = M;
-
   const DEG = Math.PI / 180;
-  const BEAM_Y = 14; // beam centre hangs this far below the axis pin
 
-  // Level definitions. Units: world pixels. Costs: budget credits.
+  // Colour scale for balance and load: 15 steps from green through yellow and orange to red.
+  const STEPS = 15;
+  const SCALE = (() => {
+    const stops = [[57, 255, 136], [190, 255, 90], [255, 225, 77], [255, 150, 40], [255, 51, 85]];
+    const out = [];
+    for (let i = 0; i < STEPS; i++) {
+      const t = i / (STEPS - 1) * (stops.length - 1), k = Math.min(stops.length - 2, Math.floor(t)), f = t - k;
+      const c = stops[k].map((v, j) => Math.round(v + (stops[k + 1][j] - v) * f));
+      out.push(`rgb(${c[0]},${c[1]},${c[2]})`);
+    }
+    return out;
+  })();
+  const colourStep = s => Math.max(0, Math.min(STEPS - 1, Math.round(s * (STEPS - 1))));
+
   const LEVELS = [
     {
       id: 1,
-      name: 'Eerste balans',
-      budget: 100,
-      duration: 12,          // seconds the core must survive after release
-      failAngle: 18,         // degrees: beam scrapes the floor -> lost
-      greenAngle: 5,         // degrees counted as "in balance" for the score
-      beamHalf: 260,
-      core: { x: 34, y: -64, r: 36 },
-      wind: { from: 'right', base: 0.0014, gust: 0.6, angle: 35 },
-      slots: [{ id: 'L1', x: -210, side: 'left' }],
-      parts: [
-        { id: 'S', label: 'Contragewicht', size: 'S', mass: 0.6, cost: 20, r: 13 },
-        { id: 'M', label: 'Contragewicht', size: 'M', mass: 1.05, cost: 35, r: 17 },
-        { id: 'L', label: 'Contragewicht', size: 'L', mass: 2.0, cost: 60, r: 21 },
+      name: 'De werkplaats',
+      habitat: 'workshop',
+      budget: 50,
+      duration: 15,                 // seconds Pilo must stay up
+      failAngle: 24,                // degrees: past this he can't recover
+      greenAngle: 6,
+      pilo: { mass: 3, comH: 55, gyroMax: 100, kp: 1000, kd: 420, ki: 500 },
+      hands: [
+        { id: 'L', x: -49, y: -29, cap: 1.3 },
+        { id: 'R', x: 49, y: -29, cap: 1.3 },
+      ],
+      wind: { from: 'right', base: 80, gust: 0.8, h: 60 },
+      items: [
+        { id: 'nut', name: 'Moer', mass: 0.5, cost: 10 },
+        { id: 'lamp', name: 'Lantaarn', mass: 1.0, cost: 20 },
+        { id: 'box', name: 'Gereedschapskist', mass: 1.6, cost: 35 },
       ],
     },
   ];
 
-  function createSim(level, placements) {
-    const engine = Engine.create({ enableSleeping: false });
-    engine.gravity.y = 1;
-    engine.positionIterations = 10;
-    engine.velocityIterations = 8;
-    engine.constraintIterations = 6;
-    const world = engine.world;
-
-    const groupStructure = Body.nextGroup(true); // parts of the rig never collide with each other
-
-    // Floor (only for visuals/landing after failure).
-    const floor = Bodies.rectangle(0, 250, 2000, 40, { isStatic: true, label: 'floor' });
-
-    // Beam: pinned slightly above its centre, so the rig hangs a bit under the axis.
-    const half = level.beamHalf;
-    const beam = Bodies.rectangle(0, BEAM_Y, half * 2, 14, {
-      label: 'beam', density: 0.0025, frictionAir: 0.012,
-      collisionFilter: { group: groupStructure },
-    });
-    const pivot = Constraint.create({
-      pointA: { x: 0, y: 0 }, bodyB: beam, pointB: { x: 0, y: -BEAM_Y }, length: 0, stiffness: 1,
-      label: 'pivot',
-    });
-
-    // Core: a hexagon held by three struts (a small truss).
-    const c = level.core;
-    const core = Bodies.polygon(c.x, c.y, 6, c.r, {
-      label: 'core', density: 0.0007, frictionAir: 0.01,
-      collisionFilter: { group: groupStructure },
-    });
-    Body.setAngle(core, Math.PI / 6);
-
-    const beamTop = -7; // local y of beam top edge
-    const struts = [];
-    function strut(ax, ay, bx, by, kind) {
-      const k = Constraint.create({
-        bodyA: core, pointA: { x: ax, y: ay },
-        bodyB: beam, pointB: { x: bx, y: by },
-        stiffness: 0.55, damping: 0.08, label: 'strut',
-      });
-      k.kind = kind || 'strut';
-      k.strainMax = 3e-5; // strain that maps to full stress
-      k.stress = 0; k.broken = false; k.over = 0;
-      struts.push(k);
-      return k;
-    }
-    // world -> local offsets (core rotated by 30deg; we pass offsets in world orientation at build time)
-    strut(-c.r * 0.86, c.r * 0.5, c.x - 70, beamTop, 'leg');
-    strut(c.r * 0.86, c.r * 0.5, c.x + 70, beamTop, 'leg');
-    strut(0, c.r, c.x, beamTop, 'leg');
-    strut(-c.r * 0.86, c.r * 0.5, c.x + 70, beamTop, 'brace');
-
-    Composite.add(world, [floor, beam, core, pivot, ...struts]);
-
-    // Counterweights hanging from their slot by a single hanger strut.
-    const weights = [];
-    for (const p of placements) {
-      const slot = level.slots.find(s => s.id === p.slot);
-      const part = level.parts.find(q => q.id === p.part);
-      if (!slot || !part) continue;
-      const hang = 60;
-      const w = Bodies.polygon(slot.x, BEAM_Y + 7 + hang, 6, part.r, {
-        label: 'weight', frictionAir: 0.02, collisionFilter: { group: groupStructure },
-      });
-      Body.setMass(w, part.mass);
-      const hanger = Constraint.create({
-        bodyA: w, pointA: { x: 0, y: -part.r * 0.8 }, bodyB: beam, pointB: { x: slot.x, y: 7 },
-        stiffness: 0.7, damping: 0.1, label: 'hanger',
-      });
-      hanger.kind = 'hanger';
-      hanger.strainMax = 3e-5;
-      hanger.stress = 0; hanger.broken = false; hanger.over = 0;
-      struts.push(hanger);
-      weights.push({ body: w, part, slot, hanger });
-      Composite.add(world, [w, hanger]);
-    }
-
-    const sim = {
-      level, engine, world, beam, core, floor, pivot, struts, weights,
-      t: 0, windForce: 0, windDir: windVector(level.wind),
-      state: 'running', // running | won | lost
-      lostReason: '', greenTime: 0, maxAngle: 0,
-    };
-    return sim;
-  }
-
-  function windVector(w) {
-    const a = w.angle * DEG; // downward tilt
-    const sx = w.from === 'right' ? -1 : 1;
-    return { x: sx * Math.cos(a), y: Math.sin(a) };
-  }
-
-  // Smooth pseudo-random gust profile, deterministic in t.
   function gustProfile(t) {
     return 0.55 * Math.sin(t * 0.9) + 0.3 * Math.sin(t * 2.3 + 1.7) + 0.15 * Math.sin(t * 5.1 + 0.4);
   }
-
-  function windStrength(level, t) {
-    const w = level.wind;
-    const ramp = Math.min(1, t / 1.5); // breeze builds up after release
-    return w.base * ramp * (1 + w.gust * gustProfile(t));
+  function windTorque(level, t) {
+    const w = level.wind, ramp = Math.min(1, t / 2);
+    const s = w.from === 'right' ? -1 : 1;
+    return s * w.base * ramp * (1 + w.gust * gustProfile(t));
   }
 
-  function step(sim, dtMs) {
-    const L = sim.level;
-    const dt = dtMs / 1000;
+  function createSim(level, placements) {
+    const held = {};
+    for (const p of placements) held[p.hand] = level.items.find(i => i.id === p.item);
+    const arms = {};
+    for (const h of level.hands) arms[h.id] = { ...h, item: held[h.id] || null, stress: 0, over: 0, broken: false };
+    return {
+      level, arms, theta: 0, omega: 0, integ: 0, gyro: 0, wind: 0, t: 0,
+      state: 'running', cause: '', events: [], greenTime: 0, balance: 0, side: 0,
+    };
+  }
+
+  function inertia(sim) {
+    const P = sim.level.pilo;
+    let I = P.mass * P.comH * P.comH;
+    for (const a of Object.values(sim.arms)) if (a.item && !a.broken) I += a.item.mass * (a.x * a.x + a.y * a.y);
+    return I / 100;
+  }
+  function gravityTorque(sim) {
+    const P = sim.level.pilo, th = sim.theta, s = Math.sin(th), c = Math.cos(th);
+    let T = P.mass * P.comH * s;
+    for (const a of Object.values(sim.arms)) {
+      if (!a.item || a.broken) continue;
+      T += a.item.mass * (a.x * c - a.y * s);
+    }
+    return T;
+  }
+
+  function step(sim, dt) {
+    const L = sim.level, P = L.pilo;
     sim.t += dt;
-    const F = windStrength(L, sim.t);
-    sim.windForce = F;
+    const W = sim.state === 'running' ? windTorque(L, sim.t) * Math.cos(sim.theta) : 0;
+    sim.wind = W;
+    const G = gravityTorque(sim);
+    // Gyroscope: PID that saturates. Anti-windup: integrate only while not saturated.
+    let u = -(P.kp * sim.theta + P.kd * sim.omega + P.ki * sim.integ);
+    const sat = Math.abs(u) > P.gyroMax;
+    u = Math.max(-P.gyroMax, Math.min(P.gyroMax, u));
+    if (!sat) sim.integ += sim.theta * dt;
+    if (sim.state !== 'running') u = 0;
+    sim.gyro = u;
+    const acc = (G + W + u - 30 * sim.omega) / inertia(sim);
+    sim.omega += acc * dt;
+    sim.theta += sim.omega * dt;
 
-    // Wind hits the windward half of the beam; the core shields the leeward half.
-    const beam = sim.beam;
-    const d = sim.windDir;
-    const sign = L.wind.from === 'right' ? 1 : -1;
-    for (const lx of [110, 170, 230]) {
-      const p = Vector.add(beam.position, Vector.rotate({ x: sign * lx, y: 0 }, beam.angle));
-      Body.applyForce(beam, p, { x: d.x * F / 3, y: d.y * F / 3 });
-    }
-    // A little side push on the core itself, mostly for feel.
-    Body.applyForce(sim.core, sim.core.position, { x: d.x * F * 0.25, y: 0 });
-
-    Engine.update(sim.engine, dtMs);
-
-    // Stress per strut: measured strain plus the load shift that comes with tilt.
-    const tilt = Math.min(1, Math.abs(sim.beam.angle / DEG) / L.failAngle);
-    for (const k of sim.struts) {
-      if (k.broken) continue;
-      const a = Constraint.pointAWorld(k), b = Constraint.pointBWorld(k);
-      const len = Vector.magnitude(Vector.sub(a, b));
-      const strain = Math.abs(len - k.length) / k.length;
-      const s = Math.min(1.5, 0.55 * strain / k.strainMax + 0.8 * Math.pow(tilt, 1.4));
-      k.stress = k.stress * 0.85 + s * 0.15;
-      if (k.stress > 1.15 && sim.state === 'running') {
-        k.over += dt;
-        if (k.over > 0.25) { breakStrut(sim, k); }
-      } else k.over = Math.max(0, k.over - dt);
+    // Arms: load against capacity, a bit more when he is swaying.
+    for (const a of Object.values(sim.arms)) {
+      if (!a.item || a.broken) { a.stress = 0; continue; }
+      const s = (a.item.mass / a.cap) * (0.85 + Math.min(0.4, Math.abs(sim.omega) * 0.6));
+      a.stress = a.stress * 0.9 + s * 0.1;
+      if (a.stress > 1 && sim.state === 'running') {
+        a.over += dt;
+        if (a.over > 0.9) { a.broken = true; sim.events.push({ t: sim.t, type: 'arm', hand: a.id, item: a.item }); }
+      } else a.over = Math.max(0, a.over - dt);
     }
 
-    const ang = beamAngleDeg(sim);
-    sim.maxAngle = Math.max(sim.maxAngle, Math.abs(ang));
+    // Balance severity for the HUD: how hard the gyro works plus how far he leans.
+    const deg = sim.theta / DEG;
+    sim.balance = Math.min(1, Math.abs(u) / P.gyroMax * 0.55 + Math.abs(deg) / L.failAngle * 0.6);
+    sim.side = Math.abs(deg) > 0.4 ? Math.sign(deg) : Math.sign(-u) || 0;
+
     if (sim.state === 'running') {
-      if (Math.abs(ang) <= L.greenAngle) sim.greenTime += dt;
-      if (Math.abs(ang) > L.failAngle) { sim.state = 'lost'; sim.lostReason = 'tilt'; }
-      else if (sim.struts.some(k => k.broken && k.kind !== 'brace')) { sim.state = 'lost'; sim.lostReason = 'strut'; }
-      else if (sim.t >= L.duration) { sim.state = 'won'; }
+      if (Math.abs(deg) <= L.greenAngle) sim.greenTime += dt;
+      if (Math.abs(deg) > L.failAngle) { sim.state = 'lost'; sim.cause = sim.events.some(e => e.type === 'arm') ? 'arm' : 'tip'; }
+      else if (sim.t >= L.duration) sim.state = 'won';
     }
   }
 
-  function breakStrut(sim, k) {
-    k.broken = true;
-    Composite.remove(sim.world, k);
-  }
-
-  function beamAngleDeg(sim) {
-    return sim.beam.angle / DEG;
-  }
-
-  function stabilityPct(sim) {
-    const a = Math.abs(beamAngleDeg(sim));
-    return Math.max(0, Math.min(100, 100 - (a / sim.level.failAngle) * 100));
-  }
-
-  const api = { BEAM_Y, LEVELS, createSim, step, beamAngleDeg, stabilityPct, windStrength, gustProfile, DEG };
+  const api = { DEG, STEPS, SCALE, step, LEVELS, createSim, windTorque, gustProfile, colourStep };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.BalansSim = api;
 })(typeof window !== 'undefined' ? window : globalThis);

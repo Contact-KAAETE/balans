@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
-  <meta name="theme-color" content="#05070d">
+  <meta name="theme-color" content="#1c130d">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <title>Balans</title>
-  <meta name="claude:search" content="Balans is a minimalist physics puzzle game in a fixed side view. The player hangs a counterweight on a glowing anchor point to keep Pilo, a little brass balance robot, upright on an unstable beam against a breeze, within a strict budget. Dark background, neon green-to-red stress lines on the struts, wind arrows at the screen edge. A seesaw or balance puzzle in the bridge-builder genre.">
+  <meta name="claude:search" content="Balans is a minimalist physics puzzle game in a fixed side view. The player chooses which object Pilo, a little brass balance robot on one spring foot, holds in his left or right hand so he stays upright against the wind, within a budget. Warm attic workshop setting; neon only for wind streaks and a 15-step green-to-red balance bar. Arms can break when overloaded. A physics balance puzzle.">
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -16,7 +16,7 @@
   <header class="hud-top">
     <div class="panel level">
       <div class="kicker">LEVEL <span id="lvl-num">1</span></div>
-      <div class="title" id="lvl-name">Eerste balans</div>
+      <div class="title" id="lvl-name">De werkplaats</div>
     </div>
     <div class="panel budget" id="budget">
       <div class="kicker">BUDGET</div>
@@ -26,11 +26,11 @@
   </header>
 
   <div class="status" id="status">
-    <div class="meter" id="meter" hidden>
-      <span class="kicker">STABILITEIT</span>
-      <div class="bar"><div class="fill" id="stab-fill"></div></div>
-      <span class="num" id="stab-num">100%</span>
-      <span class="timer" id="timer">12.0s</span>
+    <div class="balance">
+      <span class="kicker">BALANS</span>
+      <div class="balbar" id="balbar"></div>
+      <span class="num" id="balnum"></span>
+      <span class="timer" id="timer">15s</span>
     </div>
   </div>
 
@@ -70,7 +70,6 @@
     </div>
   </div>
 
-  <script src="js/vendor/matter.min.js"></script>
   <script src="js/sim.js"></script>
   <script src="js/pilo.js"></script>
   <script src="js/game.js"></script>

@@ -1,7 +1,6 @@
-/* Balans — rendering, camera, effects, tutorial, input and HUD. */
+/* Balans — Pilo's world: rendering, camera, effects, tutorial, input and HUD. */
 (function () {
   'use strict';
-  const { Constraint, Vector, Body, Composite } = Matter;
   const S = window.BalansSim;
   const DEG = S.DEG;
 
@@ -9,58 +8,51 @@
   const ctx = canvas.getContext('2d');
   const $ = id => document.getElementById(id);
 
-  // View box in world units that must always be visible at zoom 1.
-  const VIEW = { x0: -310, x1: 310, y0: -185, y1: 235 };
-  const FLOOR_Y = 230;
-  const DEPTH = { x: 7, y: -7 }; // 2.5D extrusion offset in world units
+  // View box (world units) that must be visible at zoom 1. Post top (Pilo's foot) is at (0,0).
+  const VIEW = { x0: -235, x1: 235, y0: -185, y1: 240 };
+  const FLOOR_Y = 226;
+  const FOOT_TO_ORIGIN = 37; // Pilo's drawing origin sits this far above his wheel contact
 
-  const COL = {
-    cyan: '#3ef0ff', green: '#39ff88', yellow: '#ffe14d', red: '#ff3355', magenta: '#ff4fd8',
-    ink: '#d8e6f5', dim: '#6d7f96', white: '#ffffff',
-  };
+  const COL = { cyan: '#3ef0ff', green: '#39ff88', yellow: '#ffe14d', red: '#ff3355', ink: '#f1e6d2', dim: '#b9a68a', white: '#ffffff', brass: '#c8893a' };
 
-  const FIXED = 1000 / 60;
-  // Glow (shadowBlur) is costly on phones: use less of it and a lower pixel ratio on touch devices.
   const TOUCH = matchMedia('(pointer: coarse)').matches;
   const FX = TOUCH ? 0.35 : 1;
   const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   let level = S.LEVELS[0];
-  let placements = [];     // [{slot, part}]
+  let placements = [];     // [{hand, item}]
   let sim = null;
   let phase = 'build';     // build | run | done
-  let selectedPart = null;
+  let selectedItem = null;
   let drag = null;
-  let cam = { base: 1, s: 1, ox: 0, oy: 0, dpr: 1, w: 0, h: 0, top: 0, cx: 0, cy: 0 };
-  const view = { fx: 0, fy: (VIEW.y0 + VIEW.y1) / 2, zoom: 1, tfx: 0, tfy: (VIEW.y0 + VIEW.y1) / 2, tzoom: 1 };
-  let particles = [];      // wind streaks
-  let lastT = performance.now(), acc = 0, clock = 0;
+  const cam = { base: 1, s: 1, ox: 0, oy: 0, dpr: 1, w: 0, h: 0, top: 0, cx: 0, cy: 0 };
+  const view = { fx: 0, fy: -10, zoom: 1, tfx: 0, tfy: -10, tzoom: 1 };
+  let streaks = [];
+  let lastT = performance.now(), clock = 0, acc = 0;
   let timeScale = 1, targetScale = 1;
 
-  // Effects state
-  const fx = { parts: [], shards: [], sparks: [], rings: [], flash: 0, shake: 0, overload: 0, exploded: false, failAt: 0, winAt: 0, coreGone: false };
+  const fx = {};
+  function resetFx() {
+    Object.assign(fx, {
+      parts: [], body: null, bits: [], sparks: [], dust: [], rings: [], flash: 0, shake: 0,
+      failAt: 0, fallAt: 0, variant: '', winAt: 0, lostShown: false, brokenArms: {}, dropped: [],
+    });
+  }
+  resetFx();
 
   // ---------- helpers ----------
   const lerp = (a, b, t) => a + (b - a) * t;
   const rand = (a, b) => a + Math.random() * (b - a);
-  function hexToRgb(h) { const n = parseInt(h.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
-  const RG = hexToRgb(COL.green), RY = hexToRgb(COL.yellow), RR = hexToRgb(COL.red);
-  function stressColor(s, a = 1) {
-    s = Math.max(0, Math.min(1, s));
-    const [c0, c1, t] = s < 0.5 ? [RG, RY, s / 0.5] : [RY, RR, (s - 0.5) / 0.5];
-    return `rgba(${lerp(c0[0], c1[0], t) | 0},${lerp(c0[1], c1[1], t) | 0},${lerp(c0[2], c1[2], t) | 0},${a})`;
-  }
-  const partOf = id => level.parts.find(q => q.id === id);
-  const spent = () => placements.reduce((t, p) => t + partOf(p.part).cost, 0);
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const itemOf = id => level.items.find(i => i.id === id);
+  const handOf = id => level.hands.find(h => h.id === id);
+  const spent = () => placements.reduce((t, p) => t + itemOf(p.item).cost, 0);
   const W2S = (x, y) => ({ x: cam.ox + x * cam.s, y: cam.oy + y * cam.s });
-  const xy = v => [v.x, v.y];
+  const rot = (x, y, a) => ({ x: x * Math.cos(a) - y * Math.sin(a), y: x * Math.sin(a) + y * Math.cos(a) });
+  const scaleCol = s => S.SCALE[S.colourStep(s)];
+  function handWorld(id) { const h = handOf(id); return rot(h.x, h.y + 6, sim.theta); }
 
-  function slotWorld(slot) {
-    const b = sim.beam;
-    return Vector.add(b.position, Vector.rotate({ x: slot.x, y: 7 }, b.angle));
-  }
-
-  // ---------- audio (tiny synth, no files) ----------
+  // ---------- audio ----------
   let actx = null;
   function audio() {
     if (!actx) { try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch (_) { actx = null; } }
@@ -72,27 +64,28 @@
     const o = a.createOscillator(), g = a.createGain();
     o.type = type; o.frequency.setValueAtTime(freq, a.currentTime);
     if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, a.currentTime + dur);
-    g.gain.setValueAtTime(vol, a.currentTime);
-    g.gain.exponentialRampToValueAtTime(0.0001, a.currentTime + dur);
+    g.gain.setValueAtTime(vol, a.currentTime); g.gain.exponentialRampToValueAtTime(0.0001, a.currentTime + dur);
     o.connect(g).connect(a.destination); o.start(); o.stop(a.currentTime + dur + 0.02);
   }
-  function boom() {
+  function noise(dur, vol, from, to) {
     const a = audio(); if (!a) return;
-    const len = a.sampleRate * 1.4, buf = a.createBuffer(1, len, a.sampleRate), d = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.5);
+    const len = Math.floor(a.sampleRate * dur), buf = a.createBuffer(1, len, a.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2);
     const src = a.createBufferSource(); src.buffer = buf;
-    const f = a.createBiquadFilter(); f.type = 'lowpass'; f.frequency.setValueAtTime(2400, a.currentTime);
-    f.frequency.exponentialRampToValueAtTime(120, a.currentTime + 1.2);
-    const g = a.createGain(); g.gain.value = 0.5;
+    const f = a.createBiquadFilter(); f.type = 'lowpass'; f.frequency.setValueAtTime(from, a.currentTime);
+    f.frequency.exponentialRampToValueAtTime(to, a.currentTime + dur);
+    const g = a.createGain(); g.gain.value = vol;
     src.connect(f).connect(g).connect(a.destination); src.start();
-    tone(90, 1.1, 'sine', 0.5, 30);
   }
   const sfx = {
     place: () => tone(660, 0.12, 'triangle', 0.12, 880),
     deny: () => tone(180, 0.18, 'square', 0.06, 120),
-    start: () => { tone(330, 0.2, 'sine', 0.1, 660); },
-    overload: () => tone(220, 0.7, 'sawtooth', 0.06, 1400),
-    boom,
+    start: () => tone(330, 0.2, 'sine', 0.1, 660),
+    panic: () => tone(500, 0.5, 'sawtooth', 0.05, 1200),
+    snap: () => { noise(0.25, 0.4, 4000, 300); tone(140, 0.2, 'square', 0.08, 60); },
+    boing: () => tone(160, 0.6, 'sine', 0.25, 700),
+    thud: () => { noise(0.5, 0.45, 900, 80); tone(80, 0.4, 'sine', 0.35, 40); },
+    pop: () => { noise(1.0, 0.5, 2600, 120); tone(90, 0.9, 'sine', 0.45, 30); },
     win: () => [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => tone(f, 0.5, 'sine', 0.12), i * 110)),
   };
 
@@ -105,7 +98,7 @@
     const trayH = $('tray').getBoundingClientRect().height;
     document.documentElement.style.setProperty('--tray-h', trayH + 'px');
     document.documentElement.style.setProperty('--hud-h', (top - 6) + 'px');
-    const bottom = h - trayH - 34;
+    const bottom = h - trayH - 40;
     const availW = w - 16, availH = Math.max(120, bottom - top);
     const base = Math.min(availW / (VIEW.x1 - VIEW.x0), availH / (VIEW.y1 - VIEW.y0));
     Object.assign(cam, { base, dpr, w, h, top, cx: w / 2, cy: top + availH / 2 });
@@ -116,227 +109,157 @@
     cam.ox = cam.cx - view.fx * cam.s + sx;
     cam.oy = cam.cy - view.fy * cam.s + sy;
   }
-  function focus(fx, fy, zoom) { view.tfx = fx; view.tfy = fy; view.tzoom = zoom; }
-  function focusDefault() { focus(0, (VIEW.y0 + VIEW.y1) / 2, 1); }
+  function focus(x, y, z) { view.tfx = x; view.tfy = y; view.tzoom = z; }
+  const focusDefault = () => focus(0, (VIEW.y0 + VIEW.y1) / 2, 1);
   function updateCamera(dt) {
-    const k = 1 - Math.pow(0.02, dt); // smooth follow
+    const k = 1 - Math.pow(0.02, dt);
     view.fx = lerp(view.fx, view.tfx, k); view.fy = lerp(view.fy, view.tfy, k);
     view.zoom = Math.exp(lerp(Math.log(view.zoom), Math.log(view.tzoom), k));
     const sh = REDUCED ? 0 : fx.shake;
     applyCamera(rand(-sh, sh), rand(-sh, sh));
   }
 
-  // ---------- game flow ----------
+  // ---------- flow ----------
   function rebuild() {
     sim = S.createSim(level, placements);
     phase = 'build';
     timeScale = targetScale = 1;
-    Object.assign(fx, { parts: [], shards: [], sparks: [], rings: [], flash: 0, shake: 0, overload: 0, exploded: false, failAt: 0, winAt: 0, coreGone: false, lostShown: false });
+    resetFx();
     $('banner').hidden = true;
     updateHud();
   }
-
-  function place(partId) {
+  function place(itemId, handId) {
     if (!tut.allows('place')) return false;
-    const part = partOf(partId);
-    const slot = level.slots[0];
-    const current = placements.find(p => p.slot === slot.id);
-    const refund = current ? partOf(current.part).cost : 0;
-    if (level.budget - spent() + refund < part.cost) { flashBudget('deny'); sfx.deny(); return false; }
-    placements = placements.filter(p => p.slot !== slot.id);
-    placements.push({ slot: slot.id, part: partId });
-    selectedPart = null;
+    const item = itemOf(itemId);
+    const cur = placements.find(p => p.hand === handId);
+    const same = placements.find(p => p.item === itemId);
+    const refund = (cur ? itemOf(cur.item).cost : 0) + (same && same !== cur ? itemOf(same.item).cost : 0);
+    if (level.budget - spent() + refund < item.cost) { flashBudget('deny'); sfx.deny(); return false; }
+    placements = placements.filter(p => p.hand !== handId && p.item !== itemId).concat({ hand: handId, item: itemId });
+    selectedItem = null;
     flashBudget('pulse'); sfx.place();
     rebuild();
     tut.event('placed');
     return true;
   }
-  function removeAt(slotId) {
-    placements = placements.filter(p => p.slot !== slotId);
-    flashBudget('pulse');
-    rebuild();
-  }
-  function flashBudget(cls) {
-    const el = $('budget'); el.classList.remove('pulse', 'deny'); void el.offsetWidth; el.classList.add(cls);
-  }
-
+  function removeAt(handId) { placements = placements.filter(p => p.hand !== handId); flashBudget('pulse'); rebuild(); }
+  function flashBudget(cls) { const el = $('budget'); el.classList.remove('pulse', 'deny'); void el.offsetWidth; el.classList.add(cls); }
   function start() {
     if (phase !== 'build' || !tut.allows('start')) return;
     audio(); sfx.start();
-    phase = 'run';
-    selectedPart = null;
-    focusDefault();
-    updateHud();
+    phase = 'run'; selectedItem = null; focusDefault(); updateHud();
     tut.event('started');
   }
-  function retry() {
-    $('overlay').hidden = true;
-    rebuild();
-    focusDefault();
-    tut.event('retry');
-  }
+  function retry() { $('overlay').hidden = true; outro.on = false; rebuild(); focusDefault(); tut.event('retry'); }
 
-  // ---------- spectacular failure ----------
+  // ---------- failures: four different ways to fall ----------
   function beginFailure() {
-    fx.failAt = clock;
-    targetScale = 0.22;           // slow motion while the core overloads
-    sfx.overload();
-    const c = sim.core.position;
-    focus(c.x, c.y + 40, 1.35);
+    fx.failAt = clock; targetScale = 0.25; sfx.panic();
+    focus(Math.sin(sim.theta) * 60, -60, 1.3);
   }
-  function explode() {
-    fx.exploded = true; fx.coreGone = true;
-    const c = { x: sim.core.position.x, y: sim.core.position.y };
-    // Cut everything loose: pivot, struts, the core itself.
-    Composite.remove(sim.world, sim.pivot);
-    for (const k of sim.struts) if (!k.broken) { k.broken = true; Composite.remove(sim.world, k); }
-    Composite.remove(sim.world, sim.core);
-    for (const b of [sim.beam, ...sim.weights.map(w => w.body)]) {
-      const d = Vector.sub(b.position, c), n = Vector.normalise(d.x || d.y ? d : { x: 0, y: -1 });
-      Body.setVelocity(b, Vector.add(b.velocity, Vector.mult(n, 9)));
-      Body.setAngularVelocity(b, rand(-0.25, 0.25));
-    }
-    // Pilo pops apart: every part flies off on its own arc.
-    const ang = sim.core.angle - Math.PI / 6;
-    for (const name of ['head', 'prop', 'body', 'armL', 'armR', 'wheel']) {
-      const L = Pilo.LAYOUT[name], o = Vector.rotate(L, ang);
-      const out = Vector.normalise({ x: L.x || rand(-0.4, 0.4), y: L.y - 10 });
-      const sp = name === 'prop' ? 1100 : name === 'head' ? 800 : rand(380, 620);
-      fx.parts.push({ name, x: c.x + o.x, y: c.y + o.y, vx: out.x * sp + rand(-120, 120) + sim.beam.angularVelocity * 3000, vy: out.y * sp - 300,
-        rot: ang, vr: rand(-9, 9) * (name === 'prop' ? 2.5 : 1), spin: 0 });
-    }
-    // Bolts and glass.
-    const n = TOUCH ? 34 : 56;
-    for (let i = 0; i < n; i++) {
-      const a = rand(0, Math.PI * 2), sp = rand(250, 900);
-      fx.shards.push({
-        x: c.x + Math.cos(a) * 10, y: c.y + Math.sin(a) * 10, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 250,
-        r: rand(0, 6.28), vr: rand(-14, 14), size: rand(5, 15), life: rand(2.2, 3.6), col: Math.random() < 0.5 ? '#c8893a' : Math.random() < 0.7 ? COL.cyan : COL.white,
-      });
-    }
-    for (let i = 0; i < (TOUCH ? 60 : 120); i++) {
-      const a = rand(0, Math.PI * 2), sp = rand(200, 1300);
-      fx.sparks.push({ x: c.x, y: c.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: rand(0.3, 1.1), col: Math.random() < 0.5 ? COL.yellow : COL.red });
-    }
-    fx.rings.push({ x: c.x, y: c.y, r: 10, v: 1400, life: 0.7, col: COL.white });
-    fx.rings.push({ x: c.x, y: c.y, r: 4, v: 800, life: 1.0, col: COL.cyan });
-    fx.flash = 1; fx.shake = 22;
-    targetScale = 1;
-    sfx.boom();
-    focus(c.x * 0.5, 40, 1.05);
+  function pickVariant() {
+    if (sim.cause === 'arm') return 'tumble';
+    if (Math.abs(sim.omega) > 2.2) return 'pop';
+    const r = Math.random();
+    return r < 0.4 ? 'tumble' : r < 0.7 ? 'boing' : 'pop';
   }
-  function updateFx(dt) {
-    fx.flash = Math.max(0, fx.flash - dt * 2.2);
-    fx.shake = Math.max(0, fx.shake - dt * 40);
-    const g = 1100;
-    for (const p of fx.shards) {
-      p.vy += g * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.r += p.vr * dt; p.life -= dt;
-      if (p.y > FLOOR_Y - p.size * 0.3) { p.y = FLOOR_Y - p.size * 0.3; p.vy *= -0.35; p.vx *= 0.7; p.vr *= 0.6; }
-    }
-    for (const p of fx.parts) {
-      p.vy += g * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.rot += p.vr * dt; p.spin += dt * 30;
-      if (p.y > FLOOR_Y - 14) { p.y = FLOOR_Y - 14; p.vy *= -0.45; p.vx *= 0.75; p.vr *= 0.7; }
-    }
-    for (const p of fx.sparks) { p.vy += g * 0.4 * dt; p.vx *= 0.985; p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt; }
-    for (const r of fx.rings) { r.r += r.v * dt; r.v *= 0.96; r.life -= dt; }
-    fx.shards = fx.shards.filter(p => p.life > 0);
-    fx.sparks = fx.sparks.filter(p => p.life > 0);
-    fx.rings = fx.rings.filter(r => r.life > 0);
-  }
-  function drawFx() {
-    ctx.save(); ctx.globalCompositeOperation = 'lighter';
-    for (const r of fx.rings) {
-      const c = W2S(r.x, r.y);
-      ctx.globalAlpha = Math.max(0, r.life);
-      ctx.strokeStyle = r.col; ctx.lineWidth = Math.max(2, 10 * r.life * cam.s);
-      ctx.beginPath(); ctx.arc(c.x, c.y, r.r * cam.s, 0, Math.PI * 2); ctx.stroke();
-    }
-    ctx.lineCap = 'round';
-    for (const p of fx.sparks) {
-      const a = W2S(p.x, p.y), b = W2S(p.x - p.vx * 0.025, p.y - p.vy * 0.025);
-      ctx.globalAlpha = Math.min(1, p.life * 2);
-      ctx.strokeStyle = p.col; ctx.lineWidth = Math.max(1, 2.2 * cam.s);
-      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
-    }
-    ctx.restore();
-    for (const p of fx.shards) {
-      const c = W2S(p.x, p.y), s = p.size * cam.s;
-      ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(p.r);
-      ctx.globalAlpha = Math.min(1, p.life);
-      if (p.col === '#c8893a') {
-        ctx.beginPath(); ctx.arc(0, 0, s * 0.45, 0, Math.PI * 2); ctx.fillStyle = '#c8893a'; ctx.fill();
-        ctx.strokeStyle = '#7a4b1c'; ctx.lineWidth = 1.5; ctx.stroke();
-        ctx.beginPath(); ctx.arc(0, 0, s * 0.15, 0, Math.PI * 2); ctx.fillStyle = '#1a1410'; ctx.fill();
-        ctx.restore(); continue;
+  function fall() {
+    fx.fallAt = clock; targetScale = 1;
+    const v = fx.variant = pickVariant();
+    const side = Math.sign(sim.theta) || -1;
+    const origin = rot(0, -FOOT_TO_ORIGIN, sim.theta);
+    for (const a of Object.values(sim.arms)) if (a.item && !a.broken) dropItem(a, side * 200);
+    if (v === 'pop') {
+      for (const name of ['head', 'prop', 'body', 'armL', 'armR', 'wheel']) {
+        if ((name === 'armL' && sim.arms.L.broken) || (name === 'armR' && sim.arms.R.broken)) continue;
+        const L = Pilo.LAYOUT[name], o = rot(L.x, L.y, sim.theta);
+        const sp = name === 'prop' ? 1000 : name === 'head' ? 750 : rand(350, 600);
+        fx.parts.push({ name, x: origin.x + o.x, y: origin.y + o.y, vx: (L.x || rand(-15, 15)) * 9 + side * 160 + rand(-100, 100), vy: -sp, rot: sim.theta, vr: rand(-9, 9), spin: 0 });
       }
-      ctx.beginPath(); ctx.moveTo(-s, -s * 0.4); ctx.lineTo(s * 0.8, -s * 0.6); ctx.lineTo(s * 0.1, s * 0.8); ctx.closePath();
-      ctx.fillStyle = 'rgba(62,240,255,0.18)'; ctx.fill();
-      ctx.shadowColor = p.col; ctx.shadowBlur = FX * 8; ctx.strokeStyle = p.col; ctx.lineWidth = 1.5; ctx.stroke();
-      ctx.restore();
+      for (let i = 0; i < (TOUCH ? 20 : 34); i++) {
+        const a = rand(0, Math.PI * 2), sp = rand(200, 800);
+        fx.bits.push({ x: origin.x, y: origin.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 200, r: 0, vr: rand(-12, 12), size: rand(4, 9), life: rand(2, 3.4) });
+      }
+      for (let i = 0; i < (TOUCH ? 40 : 80); i++) {
+        const a = rand(0, Math.PI * 2), sp = rand(200, 1000);
+        fx.sparks.push({ x: origin.x, y: origin.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: rand(0.3, 0.9), col: Math.random() < 0.5 ? COL.yellow : '#ff9a3c' });
+      }
+      fx.rings.push({ x: origin.x, y: origin.y, r: 8, v: 1100, life: 0.6, col: '#ffe9b0' });
+      fx.flash = 0.7; fx.shake = 18; sfx.pop();
+    } else {
+      const b = { x: origin.x, y: origin.y, rot: sim.theta, vr: 0, vx: 0, vy: 0, grounded: false };
+      if (v === 'boing') { b.vy = -900; b.vx = side * 90; b.vr = side * 9; sfx.boing(); }
+      else { b.vr = side * 4 + sim.omega; b.vx = side * 220; b.vy = -80; }
+      fx.body = b;
+      fx.shake = 6;
     }
-    for (const p of fx.parts) {
-      const c = W2S(p.x, p.y);
-      ctx.save(); ctx.translate(c.x, c.y); ctx.scale(cam.s, cam.s); ctx.rotate(p.rot);
-      Pilo.part(ctx, p.name, 0, 0, 0, { mood: 'dizzy', propAngle: p.spin, time: clock, fx: FX, stress: 1, coreColor: COL.red });
-      ctx.restore();
+    focus(side * 60, 60, 1.05);
+  }
+  function dropItem(a, vx) {
+    const p = handWorld(a.id);
+    fx.dropped.push({ id: a.item.id, x: p.x, y: p.y, vx: vx + rand(-60, 60), vy: -150, rot: 0, vr: rand(-5, 5) });
+  }
+  function breakArm(id) {
+    const a = sim.arms[id];
+    fx.brokenArms[id] = true;
+    const sh = rot(id === 'L' ? -22 : 22, -22 - FOOT_TO_ORIGIN, sim.theta);
+    fx.parts.push({ name: id === 'L' ? 'armL' : 'armR', x: sh.x, y: sh.y, vx: (id === 'L' ? -1 : 1) * 120, vy: -120, rot: sim.theta, vr: (id === 'L' ? -1 : 1) * 6, spin: 0 });
+    dropItem(a, (id === 'L' ? -1 : 1) * 80);
+    for (let i = 0; i < 26; i++) {
+      const ang = rand(0, Math.PI * 2), sp = rand(150, 600);
+      fx.sparks.push({ x: sh.x, y: sh.y, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp, life: rand(0.2, 0.6), col: '#ffd27a' });
     }
-    if (fx.winAt && clock - fx.winAt < 2.4) {
-      const k = clock - fx.winAt, a = Math.min(1, k * 3) * Math.min(1, (2.4 - k) * 2);
-      const sc = 0.8 + 0.2 * Math.min(1, k * 4);
-      ctx.save(); ctx.globalAlpha = a; ctx.translate(cam.w / 2, cam.top + 40); ctx.scale(sc, sc);
-      ctx.font = `900 ${Math.min(52, cam.w / 11)}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillStyle = COL.green; ctx.shadowColor = COL.green; ctx.shadowBlur = 24;
-      ctx.fillText('LEVEL COMPLEET!', 0, 0);
-      ctx.restore();
-    }
-    if (fx.flash > 0) {
-      ctx.fillStyle = `rgba(220,250,255,${fx.flash * 0.75})`;
-      ctx.fillRect(0, 0, cam.w, cam.h);
-    }
+    fx.shake = 8; sfx.snap();
+  }
+  function landPuff(x, y, n) {
+    for (let i = 0; i < n; i++) fx.dust.push({ x: x + rand(-20, 20), y, vx: rand(-160, 160), vy: rand(-120, -20), r: rand(6, 14), life: rand(0.6, 1.2) });
   }
 
-  function winBurst() {
-    fx.winAt = clock;
-    const c = sim.core.position;
-    fx.rings.push({ x: c.x, y: c.y, r: 20, v: 900, life: 1.4, col: COL.green });
-    fx.rings.push({ x: c.x, y: c.y, r: 10, v: 500, life: 1.6, col: COL.cyan });
-    for (let i = 0; i < (TOUCH ? 90 : 160); i++) {
-      const a = rand(0, Math.PI * 2), sp = rand(150, 900);
-      fx.sparks.push({ x: c.x, y: c.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: rand(0.6, 1.4), col: Math.random() < 0.5 ? COL.green : COL.cyan });
+  function updateFx(dt) {
+    fx.flash = Math.max(0, fx.flash - dt * 2.4);
+    fx.shake = Math.max(0, fx.shake - dt * 36);
+    const g = 1300;
+    const bounce = (p, rad, k = 0.4) => {
+      if (p.y > FLOOR_Y - rad) {
+        if (p.vy > 250) landPuff(p.x, FLOOR_Y, 4);
+        p.y = FLOOR_Y - rad; p.vy *= -k; p.vx *= 0.7; p.vr *= 0.6;
+        if (Math.abs(p.vy) < 40) p.vy = 0;
+      }
+    };
+    for (const p of fx.parts) { p.vy += g * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.rot += p.vr * dt; p.spin += dt * 30; bounce(p, 14); }
+    for (const p of fx.dropped) { p.vy += g * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.rot += p.vr * dt; bounce(p, 22, 0.25); }
+    for (const p of fx.bits) { p.vy += g * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.r += p.vr * dt; p.life -= dt; bounce(p, 4, 0.35); }
+    for (const p of fx.sparks) { p.vy += g * 0.4 * dt; p.vx *= 0.985; p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt; }
+    for (const p of fx.dust) { p.vx *= 0.94; p.vy *= 0.94; p.x += p.vx * dt; p.y += p.vy * dt; p.r += dt * 18; p.life -= dt; }
+    for (const r of fx.rings) { r.r += r.v * dt; r.v *= 0.96; r.life -= dt; }
+    const b = fx.body;
+    if (b && !b.grounded) {
+      b.vy += g * dt; b.x += b.vx * dt; b.y += b.vy * dt; b.rot += b.vr * dt;
+      if (b.y > FLOOR_Y - 46 && b.vy > 0) {
+        landPuff(b.x, FLOOR_Y, 14); sfx.thud(); fx.shake = 12;
+        if (fx.variant === 'boing') { b.rot = Math.PI; b.vr = 0; b.vx = 0; b.grounded = true; b.y = FLOOR_Y - 100; }
+        else if (b.vy > 450) { b.y = FLOOR_Y - 46; b.vy *= -0.3; b.vr *= 0.5; b.vx *= 0.5; }
+        else { b.grounded = true; b.rot = (Math.sign(b.vr || b.rot) || 1) * Math.PI / 2; b.y = FLOOR_Y - 30; b.vx = 0; }
+      }
     }
-    sfx.win();
-  }
-
-  function score() {
-    const green = sim.greenTime / level.duration;
-    const left = level.budget - spent();
-    let stars = 1; if (green >= 0.7) stars = 2; if (green >= 0.85 && left >= level.budget / 2) stars = 3;
-    return { stars, green, left };
-  }
-  function failReason() {
-    if (!placements.length) return 'Zonder tegenwicht trekken Pilo en de wind de balk naar rechts.';
-    if (sim.beam.angle > 0) return 'Te licht: de rechterkant zakt nog door. Probeer een zwaarder contragewicht.';
-    return 'Te zwaar: de linkerkant slaat door. Probeer een lichter contragewicht.';
-  }
-  function showBanner(title, text, tapLabel) {
-    $('bn-title').textContent = title;
-    $('bn-text').textContent = text;
-    $('bn-tap').textContent = tapLabel || 'Tik om opnieuw';
-    $('banner').hidden = false;
+    fx.bits = fx.bits.filter(p => p.life > 0);
+    fx.sparks = fx.sparks.filter(p => p.life > 0);
+    fx.dust = fx.dust.filter(p => p.life > 0);
+    fx.rings = fx.rings.filter(r => r.life > 0);
   }
 
   // ---------- tutorial / trailer ----------
   const tut = (() => {
     let done = false;
-    try { done = localStorage.getItem('balans.tut1') === '1'; } catch (_) {}
+    try { done = localStorage.getItem('balans.tut2') === '1'; } catch (_) {}
     let i = done ? 4 : 0;
     const steps = [
-      { t: 'Dit is Pilo', s: 'Pilo staat op een wiebelige balk. Houd hem in balans! Het waterpasje op zijn hoofd laat zien hoe scheef hij staat.', wait: 'tap', hl: 'core', cam: () => focus(level.core.x, level.core.y - 10, 1.6) },
-      { t: 'Wind van rechts', s: 'De pijlen aan de rand tonen waar de wind vandaan komt en hoe hard hij waait.', wait: 'tap', hl: 'wind', cam: () => focus(120, 0, 1.15) },
-      { t: 'Wat als je niets doet?', s: 'Druk op START en kijk goed.', wait: 'started', hl: 'start', cam: focusDefault },
-      { t: 'OEPS, PILO!', s: 'Pilo staat rechts van de as en de wind drukt rechts omlaag. Hij heeft tegenwicht nodig.', wait: 'tap', hl: null, cam: null },
-      { t: 'Hang een contragewicht', s: 'Sleep een gewicht naar het oplichtende ankerpunt. Elk onderdeel kost budget, en te zwaar gaat ook mis.', wait: 'placed', hl: 'slot', cam: focusDefault },
-      { t: 'Groen is veilig, rood is kritiek', s: 'Houd Pilo 12 seconden overeind. Druk op START.', wait: 'started', hl: 'start', cam: null },
+      { t: 'Dit is Pilo', s: 'Hij balanceert op één veervoet. Zijn gyroscoop vangt duwtjes op, maar niet alles.', wait: 'tap', hl: 'pilo', cam: () => focus(0, -70, 1.6) },
+      { t: 'Wind door het raam', s: 'De wind komt van rechts en duwt Pilo naar links. De balk onderin toont in 15 stappen hoe het gaat: groen is veilig, rood is kritiek.', wait: 'tap', hl: 'wind', cam: () => focus(70, -40, 1.15) },
+      { t: 'En als hij niets vasthoudt?', s: 'Druk op START en kijk goed.', wait: 'started', hl: 'start', cam: focusDefault },
+      { t: 'Oei, Pilo!', s: 'De windvlagen waren te sterk voor zijn gyroscoop. Geef hem iets te dragen. Maar in welke hand?', wait: 'tap', hl: null, cam: null },
+      { t: 'Geef Pilo iets vast', s: 'Sleep een voorwerp naar een hand. Elke arm kan maar zoveel tillen: te zwaar en hij breekt af.', wait: 'placed', hl: 'hands', cam: focusDefault },
+      { t: 'Klaar?', s: 'Houd Pilo 15 seconden overeind. Druk op START.', wait: 'started', hl: 'start', cam: null },
       { t: '', s: '', wait: 'end', hl: null, cam: null },
     ];
     function show() {
@@ -348,38 +271,53 @@
       $('coach-skip').hidden = i >= 4;
       for (const el of document.querySelectorAll('.glow')) el.classList.remove('glow');
       if (st.hl === 'start') $('btn-start').classList.add('glow');
-      if (st.hl === 'slot') $('parts').classList.add('glow');
+      if (st.hl === 'hands') $('parts').classList.add('glow');
+      if (st.hl === 'wind') $('balbar').classList.add('glow');
       if (st.cam) st.cam();
       updateHud();
     }
-    function next() { if (i < steps.length - 1) { i++; show(); } }
-    function goto(n) { i = n; show(); }
+    const next = () => { if (i < steps.length - 1) { i++; show(); } };
+    const goto = n => { i = n; show(); };
     return {
       get step() { return i; },
       get hl() { return steps[i].hl; },
-      get active() { return steps[i].t !== ''; },
       show,
-      allows(what) {
-        if (i <= 1) return false;                       // intro: just look
-        if (i === 2) return what === 'start';           // forced empty run
-        if (i === 3) return false;
-        return true;
-      },
-      tap() { if (steps[i].wait === 'tap') { if (i === 3) { retry(); } next(); return true; } return false; },
-      skip() { try { localStorage.setItem('balans.tut1', '1'); } catch (_) {} placements = []; rebuild(); goto(4); },
+      allows(what) { if (i <= 1 || i === 3) return false; if (i === 2) return what === 'start'; return true; },
+      tap() { if (steps[i].wait === 'tap') { if (i === 3) retry(); next(); return true; } return false; },
+      skip() { try { localStorage.setItem('balans.tut2', '1'); } catch (_) {} placements = []; rebuild(); goto(4); },
       event(e) {
         const st = steps[i];
         if (e === 'placed' && st.wait === 'placed') next();
         else if (e === 'started' && st.wait === 'started') { $('coach').hidden = true; for (const el of document.querySelectorAll('.glow')) el.classList.remove('glow'); }
-        else if (e === 'lost' && i === 2) { next(); }
+        else if (e === 'lost' && i === 2) next();
         else if (e === 'lost' && i >= 4) { goto(4); $('coach').hidden = true; }
-        else if (e === 'retry' && i >= 4 && i < 6) { goto(placements.length ? 5 : 4); }
-        else if (e === 'won') { try { localStorage.setItem('balans.tut1', '1'); } catch (_) {} goto(6); }
+        else if (e === 'retry' && i >= 4 && i < 6) goto(placements.length ? 5 : 4);
+        else if (e === 'won') { try { localStorage.setItem('balans.tut2', '1'); } catch (_) {} goto(6); }
       },
     };
   })();
 
   // ---------- HUD ----------
+  function buildBalanceBar() {
+    const el = $('balbar'); el.innerHTML = '';
+    for (const side of [-1, 1]) {
+      const half = document.createElement('div'); half.className = 'half ' + (side < 0 ? 'l' : 'r');
+      for (let k = 0; k < S.STEPS; k++) { const seg = document.createElement('i'); seg.style.setProperty('--c', S.SCALE[k]); half.appendChild(seg); }
+      el.appendChild(half);
+    }
+  }
+  let lastBar = '';
+  function updateBalanceBar() {
+    const n = phase === 'build' ? 1 : Math.max(1, Math.round(sim.balance * S.STEPS));
+    const key = n + ':' + sim.side;
+    if (key === lastBar) return; lastBar = key;
+    const halves = $('balbar').children;
+    for (let h = 0; h < 2; h++) {
+      const side = h === 0 ? -1 : 1, segs = halves[h].children;
+      for (let k = 0; k < S.STEPS; k++) segs[k].classList.toggle('on', k === 0 || (side === sim.side && k < n));
+    }
+    $('balnum').textContent = `${n}/${S.STEPS}`;
+  }
   function updateHud() {
     const left = level.budget - spent();
     $('budget-left').textContent = left;
@@ -388,58 +326,44 @@
     f.style.width = (left / level.budget * 100) + '%';
     f.style.background = left / level.budget < 0.25 ? COL.red : left / level.budget < 0.5 ? COL.yellow : COL.cyan;
     $('btn-start').disabled = phase !== 'build' || !tut.allows('start');
-    $('meter').hidden = phase === 'build';
+    if (phase === 'build') $('timer').textContent = level.duration + 's';
     for (const el of document.querySelectorAll('.part')) {
-      const p = partOf(el.dataset.part);
-      const used = placements.some(x => x.part === p.id);
-      const cur = placements[0] ? partOf(placements[0].part).cost : 0;
-      el.classList.toggle('used', used);
-      el.classList.toggle('sel', selectedPart === p.id);
-      el.classList.toggle('cant', phase !== 'build' || !tut.allows('place') || (!used && level.budget - spent() + cur < p.cost));
-      el.querySelector('.badge').textContent = used ? '●' : '';
+      const it = itemOf(el.dataset.part);
+      const used = placements.find(x => x.item === it.id);
+      el.classList.toggle('used', !!used);
+      el.classList.toggle('sel', selectedItem === it.id);
+      el.classList.toggle('cant', phase !== 'build' || !tut.allows('place') || (!used && left < it.cost));
+      el.querySelector('.badge').textContent = used ? (used.hand === 'L' ? 'L' : 'R') : '';
     }
   }
-
   function buildTray() {
     const wrap = $('parts'); wrap.innerHTML = '';
-    for (const p of level.parts) {
+    for (const it of level.items) {
       const el = document.createElement('div');
-      el.className = 'part'; el.dataset.part = p.id;
-      el.innerHTML = `<span class="badge"></span><canvas width="68" height="68"></canvas><span class="nm">${p.size} · ${p.mass.toFixed(1).replace('.', ',')} kg</span><span class="cost">${p.cost}</span>`;
-      el.title = `${p.label} ${p.size}`;
+      el.className = 'part'; el.dataset.part = it.id;
+      el.innerHTML = `<span class="badge"></span><canvas width="80" height="80"></canvas><span class="nm">${it.name}</span><span class="cost">${it.mass.toFixed(1).replace('.', ',')} kg · ${it.cost}</span>`;
       const c = el.querySelector('canvas').getContext('2d');
-      c.translate(34, 34);
-      drawWeightIcon(c, p, 1.4 * (p.r / 21) + 0.3);
+      c.translate(40, 14); c.scale(1.7, 1.7); Pilo.item(c, it.id);
       el.addEventListener('pointerdown', e => {
         if (phase !== 'build' || !tut.allows('place')) return;
         e.preventDefault(); audio();
-        drag = { part: p.id, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, moved: false, el };
+        drag = { item: it.id, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, moved: false };
         try { el.releasePointerCapture(e.pointerId); } catch (_) {}
       });
       wrap.appendChild(el);
     }
   }
 
-  function drawWeightIcon(c, p, scale) {
-    c.save(); c.scale(scale, scale);
-    c.shadowColor = COL.magenta; c.shadowBlur = 8;
-    hexPath(c, 0, 0, 16, Math.PI / 6);
-    c.fillStyle = 'rgba(255,79,216,0.18)'; c.fill();
-    c.strokeStyle = COL.magenta; c.lineWidth = 2; c.stroke();
-    c.shadowBlur = 0; c.fillStyle = COL.ink; c.font = '700 11px system-ui'; c.textAlign = 'center'; c.textBaseline = 'middle';
-    c.fillText(p.size, 0, 1);
-    c.restore();
-  }
-
   // ---------- input ----------
-  function slotHit(clientX, clientY, radiusPx) {
-    const slot = level.slots[0];
-    const sw = slotWorld(slot);
-    const a = W2S(sw.x, sw.y), b = W2S(sw.x, sw.y + 60);
-    const d1 = Math.hypot(clientX - a.x, clientY - a.y), d2 = Math.hypot(clientX - b.x, clientY - b.y);
-    return Math.min(d1, d2) < radiusPx ? slot : null;
+  function handHit(x, y, r) {
+    let best = null, bd = r;
+    for (const h of level.hands) {
+      const p = handWorld(h.id), s = W2S(p.x, p.y);
+      const d = Math.hypot(x - s.x, y - s.y);
+      if (d < bd) { bd = d; best = h.id; }
+    }
+    return best;
   }
-
   window.addEventListener('pointermove', e => {
     if (!drag) return;
     drag.x = e.clientX; drag.y = e.clientY;
@@ -448,538 +372,393 @@
   window.addEventListener('pointerup', e => {
     if (!drag) return;
     const d = drag; drag = null;
-    if (d.moved) { if (slotHit(e.clientX, e.clientY, 70)) place(d.part); }
-    else { selectedPart = selectedPart === d.part ? null : d.part; updateHud(); }
+    if (d.moved) { const h = handHit(e.clientX, e.clientY, 80); if (h) place(d.item, h); }
+    else { selectedItem = selectedItem === d.item ? null : d.item; updateHud(); }
   });
   canvas.addEventListener('pointerdown', e => {
     audio();
     if (tut.tap()) return;
-    if (!$('banner').hidden) { if (phase === 'done') retry(); return; }
+    if (!$('banner').hidden) { retry(); return; }
     if (phase !== 'build') return;
-    const slot = slotHit(e.clientX, e.clientY, 54);
-    if (!slot) { if (selectedPart) { selectedPart = null; updateHud(); } return; }
-    if (selectedPart) place(selectedPart);
-    else if (placements.some(p => p.slot === slot.id) && tut.allows('place')) removeAt(slot.id);
+    const h = handHit(e.clientX, e.clientY, 60);
+    if (!h) { if (selectedItem) { selectedItem = null; updateHud(); } return; }
+    if (selectedItem) place(selectedItem, h);
+    else if (placements.some(p => p.hand === h) && tut.allows('place')) removeAt(h);
   });
   $('coach').addEventListener('pointerdown', e => { e.stopPropagation(); audio(); tut.tap(); });
   $('coach-skip').addEventListener('pointerdown', e => { e.stopPropagation(); tut.skip(); });
-  $('banner').addEventListener('pointerdown', () => { if (phase === 'done') retry(); });
+  $('banner').addEventListener('pointerdown', () => retry());
   $('btn-start').addEventListener('click', start);
   $('btn-reset').addEventListener('click', retry);
-  $('ov-retry').addEventListener('click', () => { retry(); });
-  $('ov-next').addEventListener('click', () => {
-    $('ov-text').textContent = 'Level 2, De Boot, komt eraan: golven, passagiers die rondlopen en twee ankerpunten.';
-    $('ov-next').hidden = true;
-  });
-  window.addEventListener('keydown', e => {
-    if (e.key === ' ' || e.key === 'Enter') { if (!tut.tap()) start(); }
-    if (e.key === 'r') retry();
-  });
+  $('ov-retry').addEventListener('click', retry);
+  $('ov-next').addEventListener('click', () => { $('ov-text').textContent = 'Level 2, De Boot, komt eraan: golven, een wiebelend dek en wind die draait.'; $('ov-next').hidden = true; });
+  window.addEventListener('keydown', e => { if (e.key === ' ' || e.key === 'Enter') { if (!tut.tap()) start(); } if (e.key === 'r') retry(); });
 
-  // ---------- drawing primitives ----------
-  function hexPath(c, x, y, r, rot = 0) {
-    c.beginPath();
-    for (let i = 0; i < 6; i++) {
-      const a = rot + i * Math.PI / 3;
-      const px = x + Math.cos(a) * r, py = y + Math.sin(a) * r;
-      i ? c.lineTo(px, py) : c.moveTo(px, py);
-    }
-    c.closePath();
-  }
-  function polyPath(c, verts, dx = 0, dy = 0) {
-    c.beginPath();
-    verts.forEach((v, i) => (i ? c.lineTo(v.x + dx, v.y + dy) : c.moveTo(v.x + dx, v.y + dy)));
-    c.closePath();
-  }
-  function prism(verts, front, back, edge, glow, lw = 2) {
-    const dx = DEPTH.x * cam.s, dy = DEPTH.y * cam.s;
-    polyPath(ctx, verts, dx, dy); ctx.fillStyle = back; ctx.fill();
-    ctx.strokeStyle = edge; ctx.lineWidth = 1; ctx.stroke();
-    ctx.beginPath();
-    for (const v of verts) { ctx.moveTo(v.x, v.y); ctx.lineTo(v.x + dx, v.y + dy); }
-    ctx.stroke();
-    polyPath(ctx, verts); ctx.fillStyle = front; ctx.fill();
-    ctx.shadowColor = glow; ctx.shadowBlur = FX * 14; ctx.strokeStyle = glow; ctx.lineWidth = lw; ctx.stroke();
-    ctx.shadowBlur = 0;
-  }
-
-  // ---------- scene ----------
-  let bgStars = null;
-  function drawBackground() {
+  // ---------- habitat: Pilo's attic workshop ----------
+  function drawWorkshop(t, windS) {
     const { w, h } = cam;
-    const g = ctx.createRadialGradient(w / 2, h * 0.45, 10, w / 2, h * 0.45, Math.max(w, h) * 0.75);
-    g.addColorStop(0, '#0c1424'); g.addColorStop(1, '#03050a');
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, '#1c130d'); g.addColorStop(0.6, '#2c1e14'); g.addColorStop(1, '#3a2717');
     ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
-    if (!bgStars) bgStars = Array.from({ length: 90 }, () => ({ x: Math.random(), y: Math.random(), r: Math.random() * 1.2 + 0.2, p: Math.random() * 6 }));
-    for (const s of bgStars) {
-      ctx.fillStyle = `rgba(180,220,255,${0.15 + 0.25 * (0.5 + 0.5 * Math.sin(clock * 0.8 + s.p))})`;
-      ctx.fillRect(s.x * w, s.y * h * 0.8, s.r, s.r);
+    ctx.strokeStyle = 'rgba(0,0,0,0.25)'; ctx.lineWidth = Math.max(1, 2 * cam.s);
+    for (let x = -2400; x <= 3600; x += 64) { const a = W2S(x, -2600), b = W2S(x, FLOOR_Y); if (a.x < -10 || a.x > w + 10) continue; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); }
+    const lp = W2S(-110, -150);
+    const lg = ctx.createRadialGradient(lp.x, lp.y, 0, lp.x, lp.y, 420 * cam.s);
+    lg.addColorStop(0, 'rgba(255,190,110,0.30)'); lg.addColorStop(1, 'rgba(255,190,110,0)');
+    ctx.fillStyle = lg; ctx.fillRect(0, 0, w, h);
+    // window (right)
+    const wa = W2S(150, -170), wb = W2S(290, -30);
+    const sky = ctx.createLinearGradient(0, wa.y, 0, wb.y);
+    sky.addColorStop(0, '#0b1a33'); sky.addColorStop(1, '#22406a');
+    ctx.fillStyle = sky; ctx.fillRect(wa.x, wa.y, wb.x - wa.x, wb.y - wa.y);
+    ctx.fillStyle = '#f5f0d8'; ctx.beginPath(); ctx.arc(lerp(wa.x, wb.x, 0.7), lerp(wa.y, wb.y, 0.3), 12 * cam.s, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#6b4526'; ctx.lineWidth = 8 * cam.s;
+    ctx.strokeRect(wa.x, wa.y, wb.x - wa.x, wb.y - wa.y);
+    ctx.lineWidth = 4 * cam.s; ctx.beginPath(); ctx.moveTo((wa.x + wb.x) / 2, wa.y); ctx.lineTo((wa.x + wb.x) / 2, wb.y); ctx.moveTo(wa.x, (wa.y + wb.y) / 2); ctx.lineTo(wb.x, (wa.y + wb.y) / 2); ctx.stroke();
+    // curtain flapping in the wind
+    const flap = 18 + windS * 40 + Math.sin(t * 6) * 6 * windS;
+    const c0 = W2S(146, -176);
+    ctx.fillStyle = '#9b3d2e';
+    ctx.beginPath(); ctx.moveTo(c0.x, c0.y); ctx.lineTo(c0.x + 26 * cam.s, c0.y);
+    ctx.quadraticCurveTo(c0.x + (10 - flap) * cam.s, c0.y + 80 * cam.s, c0.x - flap * cam.s, c0.y + 150 * cam.s);
+    ctx.lineTo(c0.x - (flap + 14) * cam.s, c0.y + 150 * cam.s);
+    ctx.quadraticCurveTo(c0.x - 10 * cam.s, c0.y + 80 * cam.s, c0.x, c0.y); ctx.fill();
+    // shelf with jars (left)
+    const s0 = W2S(-330, -95), s1 = W2S(-150, -88);
+    ctx.fillStyle = '#5a3a22'; ctx.fillRect(s0.x, s0.y, s1.x - s0.x, s1.y - s0.y);
+    for (const [x, hgt, c] of [[-315, 24, '#6f8f5a'], [-285, 34, '#a0703a'], [-250, 20, '#4f6f8f'], [-222, 28, '#8a5a8a'], [-190, 30, '#9a8a50']]) {
+      const p = W2S(x, -95 - hgt); ctx.fillStyle = c; ctx.fillRect(p.x, p.y, 20 * cam.s, hgt * cam.s);
+      ctx.fillStyle = 'rgba(255,255,255,0.15)'; ctx.fillRect(p.x + 3 * cam.s, p.y + 3 * cam.s, 3 * cam.s, (hgt - 6) * cam.s);
     }
+    // workbench (right, back)
+    const b0 = W2S(130, 140), b1 = W2S(340, 150);
+    ctx.fillStyle = '#6b4526'; ctx.fillRect(b0.x, b0.y, b1.x - b0.x, b1.y - b0.y);
+    for (const x of [140, 320]) { const p = W2S(x, 150); ctx.fillRect(p.x, p.y, 10 * cam.s, (FLOOR_Y - 150) * cam.s); }
+    const vise = W2S(150, 120); ctx.fillStyle = '#4a4f57'; ctx.fillRect(vise.x, vise.y, 30 * cam.s, 20 * cam.s);
+    // floor boards
     const fy = W2S(0, FLOOR_Y).y;
-    if (fy < h && !outro.on) {
-      ctx.save();
-      ctx.beginPath(); ctx.rect(0, fy, w, h - fy); ctx.clip();
+    if (fy < h) {
       const fg = ctx.createLinearGradient(0, fy, 0, h);
-      fg.addColorStop(0, 'rgba(62,240,255,0.10)'); fg.addColorStop(1, 'rgba(62,240,255,0)');
+      fg.addColorStop(0, '#5b3b22'); fg.addColorStop(1, '#2a1a0f');
       ctx.fillStyle = fg; ctx.fillRect(0, fy, w, h - fy);
-      ctx.strokeStyle = 'rgba(62,240,255,0.10)'; ctx.lineWidth = 1;
+      ctx.strokeStyle = 'rgba(0,0,0,0.3)'; ctx.lineWidth = 1;
       const vx = W2S(0, 0).x;
-      for (let i = -14; i <= 14; i++) {
-        ctx.beginPath(); ctx.moveTo(vx + i * 60 * cam.s, fy); ctx.lineTo(vx + i * 260 * cam.s, h + 40); ctx.stroke();
-      }
-      for (let k = 0; k < 7; k++) {
-        const y = fy + Math.pow(k / 6, 1.8) * (h - fy);
-        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
-      }
-      ctx.restore();
-      ctx.strokeStyle = 'rgba(62,240,255,0.35)'; ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.moveTo(0, fy); ctx.lineTo(w, fy); ctx.stroke();
+      for (let i = -12; i <= 12; i++) { ctx.beginPath(); ctx.moveTo(vx + i * 50 * cam.s, fy); ctx.lineTo(vx + i * 200 * cam.s, h + 40); ctx.stroke(); }
+      ctx.fillStyle = 'rgba(255,190,110,0.10)'; ctx.fillRect(0, fy, w, 3);
     }
+    // hanging lamp
+    const cord0 = W2S(-110, -2600), sh = W2S(-110, -178);
+    ctx.strokeStyle = '#111'; ctx.lineWidth = Math.max(1, 2 * cam.s); ctx.beginPath(); ctx.moveTo(cord0.x, cord0.y); ctx.lineTo(sh.x, sh.y); ctx.stroke();
+    ctx.fillStyle = COL.brass; ctx.beginPath(); ctx.moveTo(sh.x - 6 * cam.s, sh.y); ctx.lineTo(sh.x + 6 * cam.s, sh.y); ctx.lineTo(sh.x + 26 * cam.s, sh.y + 26 * cam.s); ctx.lineTo(sh.x - 26 * cam.s, sh.y + 26 * cam.s); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#fff1c8'; ctx.beginPath(); ctx.arc(sh.x, sh.y + 27 * cam.s, 7 * cam.s, 0, Math.PI); ctx.fill();
   }
 
-  function drawPylon() {
-    const top = W2S(0, 6), bl = W2S(-46, FLOOR_Y), br = W2S(46, FLOOR_Y);
-    prism([top, br, bl], 'rgba(18,26,40,0.95)', 'rgba(10,14,22,0.95)', 'rgba(62,240,255,0.18)', 'rgba(62,240,255,0.35)', 1.5);
+  function drawPost() {
+    const top = W2S(0, 0), bot = W2S(0, FLOOR_Y);
+    const wpx = 9 * cam.s;
+    const g = ctx.createLinearGradient(top.x - wpx, 0, top.x + wpx, 0);
+    g.addColorStop(0, '#4d3019'); g.addColorStop(0.45, '#9a6a3c'); g.addColorStop(1, '#3d2614');
+    ctx.fillStyle = g; ctx.fillRect(top.x - wpx, top.y, wpx * 2, bot.y - top.y);
+    for (const y of [40, 120, 190]) { const p = W2S(0, y); ctx.fillStyle = '#6e4626'; ctx.beginPath(); ctx.ellipse(p.x, p.y, 13 * cam.s, 5 * cam.s, 0, 0, Math.PI * 2); ctx.fill(); }
+    const base = W2S(-34, FLOOR_Y - 16); ctx.fillStyle = '#5a3a22'; ctx.fillRect(base.x, base.y, 68 * cam.s, 16 * cam.s);
+    ctx.fillStyle = COL.brass; ctx.beginPath(); ctx.ellipse(top.x, top.y + 2 * cam.s, 16 * cam.s, 5 * cam.s, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#7a4b1c'; ctx.lineWidth = 1.5; ctx.stroke();
   }
 
-  function drawAnchor(x, y, r, color, t, strong) {
-    const p = W2S(x, y);
-    const pulse = 0.5 + 0.5 * Math.sin(t * 3.2);
-    ctx.save();
-    ctx.shadowColor = color; ctx.shadowBlur = FX * (strong ? 22 : 12);
-    ctx.strokeStyle = color; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(p.x, p.y, r * cam.s, 0, Math.PI * 2); ctx.stroke();
-    ctx.globalAlpha = 0.25 + 0.5 * pulse;
-    ctx.beginPath(); ctx.arc(p.x, p.y, (r + 5 + pulse * (strong ? 12 : 6)) * cam.s, 0, Math.PI * 2); ctx.stroke();
-    ctx.globalAlpha = 1;
-    ctx.fillStyle = color; ctx.beginPath(); ctx.arc(p.x, p.y, r * 0.42 * cam.s, 0, Math.PI * 2); ctx.fill();
-    ctx.restore();
-  }
-
-  function beamStress() {
-    if (fx.exploded) return 1;
-    return Math.min(1, Math.pow(Math.abs(sim.beam.angle / DEG) / level.failAngle, 1.2) * 1.05);
-  }
-
-  function drawBeam() {
-    const verts = sim.beam.vertices.map(v => W2S(v.x, v.y));
-    const s = beamStress();
-    const c = stressColor(s);
-    prism(verts, 'rgba(14,22,34,0.95)', 'rgba(8,12,20,0.95)', 'rgba(62,240,255,0.2)', c, 2);
-    const a = W2S(...xy(Vector.add(sim.beam.position, Vector.rotate({ x: -level.beamHalf + 8, y: 0 }, sim.beam.angle))));
-    const b = W2S(...xy(Vector.add(sim.beam.position, Vector.rotate({ x: level.beamHalf - 8, y: 0 }, sim.beam.angle))));
-    const g = ctx.createLinearGradient(a.x, a.y, b.x, b.y);
-    g.addColorStop(0, stressColor(s, 0.9)); g.addColorStop(0.5, stressColor(s * 0.35, 0.9)); g.addColorStop(1, stressColor(s, 0.9));
-    ctx.strokeStyle = g; ctx.lineWidth = Math.max(1.5, 3 * cam.s);
-    ctx.shadowColor = c; ctx.shadowBlur = FX * 10;
-    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
-    ctx.shadowBlur = 0;
-  }
-
-  function drawStruts(kinds) {
-    for (const k of sim.struts) {
-      if (k.broken || !kinds.includes(k.kind)) continue;
-      const a = W2S(...xy(Constraint.pointAWorld(k))), b = W2S(...xy(Constraint.pointBWorld(k)));
-      let st = k.stress;
-      if (fx.failAt && !fx.exploded) st = Math.max(st, 0.85 + 0.15 * Math.sin(clock * 40));
-      const c = stressColor(st);
-      ctx.strokeStyle = 'rgba(62,240,255,0.12)'; ctx.lineWidth = Math.max(2, 4 * cam.s);
-      ctx.beginPath(); ctx.moveTo(a.x + DEPTH.x * cam.s, a.y + DEPTH.y * cam.s); ctx.lineTo(b.x + DEPTH.x * cam.s, b.y + DEPTH.y * cam.s); ctx.stroke();
-      ctx.shadowColor = c; ctx.shadowBlur = FX * 12;
-      ctx.strokeStyle = c; ctx.lineWidth = Math.max(2, 5 * cam.s);
-      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
-      ctx.shadowBlur = 0;
-      ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = Math.max(0.8, 1.2 * cam.s);
-      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
-      for (const p of [a, b]) {
-        ctx.fillStyle = '#0b1220'; ctx.strokeStyle = c; ctx.lineWidth = 1.5;
-        ctx.beginPath(); ctx.arc(p.x, p.y, Math.max(2.5, 5 * cam.s), 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      }
-    }
-  }
-
-  function drawCore(t) {
-    if (fx.coreGone) return;
-    const core = sim.core;
-    const over = fx.failAt ? Math.min(1, (clock - fx.failAt) / 0.75) : 0;
-    const won = !!fx.winAt;
-    const st = beamStress();
-    const mood = won ? 'happy' : over > 0 || st > 0.7 ? 'panic' : st > 0.35 ? 'worried' : 'calm';
-    const ang = core.angle - Math.PI / 6;
-    const cpos = W2S(core.position.x, core.position.y);
-    const glowCol = over > 0 ? (Math.sin(clock * 60) > 0 ? COL.red : COL.white) : won ? COL.green : COL.cyan;
-    // soft halo from the gyro core
-    const hr = (70 + over * 60) * cam.s;
-    const halo = ctx.createRadialGradient(cpos.x, cpos.y - 14 * cam.s, 0, cpos.x, cpos.y - 14 * cam.s, hr);
-    const hc = hexToRgb(glowCol);
-    halo.addColorStop(0, `rgba(${hc[0]},${hc[1]},${hc[2]},${0.22 + over * 0.35})`); halo.addColorStop(1, `rgba(${hc[0]},${hc[1]},${hc[2]},0)`);
-    ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(cpos.x, cpos.y - 14 * cam.s, hr, 0, Math.PI * 2); ctx.fill();
-    const jit = over > 0 ? rand(-2, 2) * over : 0;
-    const wind = phase === 'run' ? Math.max(0, sim.windForce / (level.wind.base * (1 + level.wind.gust))) : 0.3;
-    const tiltN = (sim.beam.angle / DEG) / level.failAngle;
-    ctx.save();
-    ctx.translate(cpos.x + jit * cam.s, cpos.y); ctx.scale(cam.s, cam.s); ctx.rotate(ang);
-    Pilo.draw(ctx, {
-      mood, time: t, fx: FX, stress: st, coreColor: glowCol,
-      bubble: -tiltN, look: mood === 'panic' ? Math.sign(tiltN) : 1,
-      armSwing: Math.max(-1.2, Math.min(1.2, -tiltN * 2.2)) + Math.sin(t * 1.7) * 0.08,
-      propAngle: t * (5 + wind * 18 + over * 60),
+  // ---------- Pilo ----------
+  function piloOpts(t, extra) {
+    const st = sim.balance;
+    const won = !!fx.winAt, failing = !!fx.failAt;
+    const mood = won ? 'happy' : failing || st > 0.8 ? 'panic' : st > 0.45 ? 'worried' : 'calm';
+    const held = (c, side, ex, ey) => {
+      const a = sim.arms[side < 0 ? 'L' : 'R'];
+      if (!a.item || a.broken || fx.fallAt) return;
+      c.save(); c.translate(ex, ey + 7); c.rotate(-sim.theta); Pilo.item(c, a.item.id); c.restore();
+    };
+    const armCol = a => (!a.item || a.broken) ? null : scaleCol(clamp(a.stress, 0, 1));
+    const windS = phase === 'run' ? clamp(Math.abs(sim.wind) / (level.wind.base * (1 + level.wind.gust)), 0, 1) : 0.3;
+    return Object.assign({
+      mood, time: t, fx: FX, stress: st, coreColor: scaleCol(st),
+      bubble: -(sim.theta / DEG) / level.failAngle, look: failing ? Math.sign(sim.theta) : 1,
+      armSwing: clamp(-(sim.theta / DEG) / 10, -1.2, 1.2) + Math.sin(t * 1.7) * 0.06,
+      propAngle: t * (5 + windS * 18 + (failing ? 50 : 0)),
       bob: won ? -Math.abs(Math.sin(t * 8)) * 6 : Math.sin(t * 2) * 1.2,
-    });
+      armColL: armCol(sim.arms.L), armColR: armCol(sim.arms.R),
+      noArmL: sim.arms.L.broken, noArmR: sim.arms.R.broken, held,
+    }, extra || {});
+  }
+  function drawPilo(t) {
+    if (fx.fallAt && fx.variant === 'pop') return;
+    ctx.save();
+    let opts;
+    if (fx.body) {
+      const p = W2S(fx.body.x, fx.body.y); ctx.translate(p.x, p.y); ctx.scale(cam.s, cam.s); ctx.rotate(fx.body.rot);
+      opts = piloOpts(t, { mood: fx.body.grounded ? 'dizzy' : 'panic', held: null });
+    } else {
+      opts = piloOpts(t);
+      const p = W2S(0, 0); ctx.translate(p.x, p.y); ctx.scale(cam.s, cam.s); ctx.rotate(sim.theta); ctx.translate(0, -FOOT_TO_ORIGIN);
+      const halo = ctx.createRadialGradient(0, -14, 0, 0, -14, 70);
+      halo.addColorStop(0, opts.coreColor.replace('rgb', 'rgba').replace(')', ',0.22)')); halo.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(0, -14, 70, 0, Math.PI * 2); ctx.fill();
+    }
+    Pilo.draw(ctx, opts);
     ctx.restore();
   }
 
-  // Rotating icosahedron wireframe, projected in 3D: the living heart of the core.
-  const ICO = (() => {
-    const g = (1 + Math.sqrt(5)) / 2;
-    const v = [[-1, g, 0], [1, g, 0], [-1, -g, 0], [1, -g, 0], [0, -1, g], [0, 1, g], [0, -1, -g], [0, 1, -g], [g, 0, -1], [g, 0, 1], [-g, 0, -1], [-g, 0, 1]]
-      .map(([x, y, z]) => { const l = Math.hypot(x, y, z); return [x / l, y / l, z / l]; });
-    const e = [];
-    for (let i = 0; i < 12; i++) for (let j = i + 1; j < 12; j++) {
-      const d = Math.hypot(v[i][0] - v[j][0], v[i][1] - v[j][1], v[i][2] - v[j][2]);
-      if (d < 1.1) e.push([i, j]);
-    }
-    return { v, e };
-  })();
-  function drawCrystal(cx, cy, R, a, color) {
-    const ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(a * 0.7), sb = Math.sin(a * 0.7);
-    const P = ICO.v.map(([x, y, z]) => {
-      let X = x * ca + z * sa, Z = -x * sa + z * ca;
-      let Y = y * cb - Z * sb; Z = y * sb + Z * cb;
-      const k = 1 / (1.9 - Z * 0.45);
-      return { x: cx + X * R * k * 1.6, y: cy + Y * R * k * 1.6, z: Z };
-    });
-    ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.lineWidth = 1;
-    for (const [i, j] of ICO.e) {
-      const z = (P[i].z + P[j].z) / 2;
-      ctx.strokeStyle = color; ctx.globalAlpha = 0.25 + 0.45 * (z + 1) / 2;
-      ctx.beginPath(); ctx.moveTo(P[i].x, P[i].y); ctx.lineTo(P[j].x, P[j].y); ctx.stroke();
-    }
-    ctx.globalAlpha = 0.9; ctx.fillStyle = '#ffffff';
-    for (const p of P) if (p.z > 0) { ctx.beginPath(); ctx.arc(p.x, p.y, 1.6, 0, Math.PI * 2); ctx.fill(); }
-    ctx.restore();
-  }
-
-  // Tension cables from the core to both beam tips: they glow red on the side that is overloaded.
-  function drawCables() {
-    if (fx.coreGone || outro.on) return;
-    const c = sim.core.position;
-    const ang = sim.beam.angle / DEG;
-    for (const side of [-1, 1]) {
-      const tip = Vector.add(sim.beam.position, Vector.rotate({ x: side * (level.beamHalf - 6), y: -7 }, sim.beam.angle));
-      const load = Math.max(0, Math.min(1, (side * ang) / level.failAngle * 1.3 + 0.08));
-      const st = phase === 'build' ? 0.15 : fx.winAt ? 0 : load;
-      const a = W2S(c.x, c.y), b = W2S(tip.x, tip.y);
-      const col = stressColor(st, 0.75);
+  function drawHandTargets(t) {
+    if (phase !== 'build' || !tut.allows('place')) return;
+    const strong = !!(drag && drag.moved) || !!selectedItem || tut.hl === 'hands';
+    for (const h of level.hands) {
+      const filled = placements.some(p => p.hand === h.id);
+      const hw = handWorld(h.id), p = W2S(hw.x, hw.y);
+      const pulse = 0.5 + 0.5 * Math.sin(t * 3.2);
       ctx.save();
-      ctx.strokeStyle = col; ctx.lineWidth = Math.max(1, 1.6 * cam.s); ctx.shadowColor = col; ctx.shadowBlur = FX * 10;
-      ctx.setLineDash([10 * cam.s, 6 * cam.s]); ctx.lineDashOffset = -clock * 40 * side;
-      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+      ctx.strokeStyle = COL.cyan; ctx.lineWidth = 2;
+      ctx.shadowColor = COL.cyan; ctx.shadowBlur = FX * (strong ? 18 : 8);
+      ctx.globalAlpha = filled ? 0.35 : 0.6 + 0.4 * pulse;
+      ctx.beginPath(); ctx.arc(p.x, p.y, (18 + pulse * (strong ? 8 : 3)) * cam.s, 0, Math.PI * 2); ctx.stroke();
+      ctx.shadowBlur = 0; ctx.globalAlpha = 1;
+      ctx.fillStyle = COL.cyan; ctx.font = `700 ${Math.max(10, 11 * cam.s)}px system-ui`; ctx.textAlign = 'center';
+      ctx.fillText(h.id === 'L' ? 'LINKS' : 'RECHTS', p.x, p.y + 44 * cam.s);
       ctx.restore();
     }
   }
 
-  function drawWeights() {
-    for (const w of sim.weights) {
-      const verts = w.body.vertices.map(v => W2S(v.x, v.y));
-      prism(verts, 'rgba(255,79,216,0.16)', 'rgba(120,30,100,0.35)', 'rgba(255,79,216,0.35)', COL.magenta, 2);
-      const p = W2S(w.body.position.x, w.body.position.y);
-      ctx.fillStyle = COL.ink; ctx.font = `700 ${Math.max(10, 14 * cam.s)}px system-ui`;
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(w.part.size, p.x, p.y + 1);
-    }
+  // ---------- neon signals: wind ----------
+  function updateStreaks(dt, s) {
+    const want = Math.round((18 + 50 * s) * (TOUCH ? 0.6 : 1));
+    while (streaks.length < want) streaks.push(newStreak(streaks.length < want / 2));
+    const dir = level.wind.from === 'right' ? -1 : 1;
+    for (const p of streaks) { p.x += dir * (300 + 600 * s) * p.v * dt; p.y += Math.sin(clock * 2 + p.ph) * 12 * dt; p.life -= dt; }
+    streaks = streaks.filter(p => p.life > 0 && p.x > VIEW.x0 - 300);
   }
-
-  function drawSlots(t) {
-    if (phase !== 'build' || !tut.allows('place')) return;
-    for (const slot of level.slots) {
-      const filled = placements.some(p => p.slot === slot.id);
-      const sw = slotWorld(slot);
-      const strong = !!(drag && drag.moved) || !!selectedPart || tut.hl === 'slot';
-      if (!filled) {
-        const g = W2S(sw.x, sw.y + 60 + 14);
-        ctx.save(); ctx.setLineDash([5, 5]); ctx.strokeStyle = 'rgba(62,240,255,0.45)'; ctx.lineWidth = 1.5;
-        const a = W2S(sw.x, sw.y);
-        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(g.x, g.y - 16 * cam.s); ctx.stroke();
-        hexPath(ctx, g.x, g.y, 17 * cam.s, Math.PI / 6); ctx.stroke();
-        ctx.restore();
-      }
-      drawAnchor(sw.x, sw.y, filled ? 6 : 9, filled ? COL.magenta : COL.cyan, t, strong && !filled);
-    }
+  function newStreak(anywhere) {
+    return { x: anywhere ? rand(VIEW.x0 - 100, 280) : rand(220, 300), y: rand(-165, -40) + rand(-40, 120), v: rand(0.6, 1.3), len: rand(20, 60), life: rand(1.5, 3), ph: rand(0, 6) };
   }
-
-  // Wind streaks + edge indicators.
-  function updateParticles(dt, strength) {
-    const d = sim.windDir;
-    const want = Math.round((26 + 50 * strength) * (TOUCH ? 0.6 : 1));
-    while (particles.length < want) particles.push(newParticle(true));
-    for (const p of particles) {
-      const sp = (260 + 520 * strength) * p.v;
-      p.x += d.x * sp * dt; p.y += d.y * sp * dt * 0.55;
-      p.life -= dt;
-    }
-    particles = particles.filter(p => p.life > 0 && p.x > VIEW.x0 - 400 && p.y < FLOOR_Y);
-  }
-  function newParticle(anywhere) {
-    const x = anywhere ? lerp(VIEW.x0 - 200, VIEW.x1 + 300, Math.random()) : VIEW.x1 + 40 + Math.random() * 200;
-    return { x, y: lerp(VIEW.y0 - 160, FLOOR_Y - 40, Math.random()), v: 0.6 + Math.random() * 0.7, len: 18 + Math.random() * 40, life: 2 + Math.random() * 3 };
-  }
-  function drawParticles(strength) {
-    const d = sim.windDir;
-    ctx.lineCap = 'round';
-    for (const p of particles) {
-      const a = W2S(p.x, p.y), b = W2S(p.x - d.x * p.len, p.y - d.y * p.len * 0.55);
-      ctx.strokeStyle = `rgba(160,240,255,${0.08 + 0.22 * strength * p.v})`;
-      ctx.lineWidth = Math.max(1, 1.6 * cam.s);
+  function drawStreaks(s) {
+    ctx.save(); ctx.lineCap = 'round'; ctx.globalCompositeOperation = 'lighter';
+    for (const p of streaks) {
+      const a = W2S(p.x, p.y), b = W2S(p.x + p.len, p.y);
+      ctx.strokeStyle = `rgba(62,240,255,${0.08 + 0.35 * s * p.v})`; ctx.lineWidth = Math.max(1, 1.8 * cam.s);
       ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
     }
+    ctx.restore();
   }
-  function drawWindEdge(strength, t) {
+  function drawWindEdge(s, t) {
     const right = level.wind.from === 'right';
-    const x = right ? cam.w - 14 : 14;
-    const cy = Math.max(cam.cy - 60, cam.top + 90);
-    const dir = right ? -1 : 1;
-    const tilt = level.wind.angle * DEG;
-    const gh = 90;
+    const x = right ? cam.w - 14 : 14, dir = right ? -1 : 1;
+    const cy = Math.max(cam.cy - 70, cam.top + 90), gh = 90;
     if (tut.hl === 'wind') {
       const p = 0.5 + 0.5 * Math.sin(t * 4);
       ctx.strokeStyle = `rgba(62,240,255,${0.3 + 0.5 * p})`; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x - 78, cy - gh / 2 - 40, 86, gh + 60, 12) : ctx.rect(x - 78, cy - gh / 2 - 40, 86, gh + 60); ctx.stroke();
+      ctx.beginPath(); ctx.rect(x - 78, cy - gh / 2 - 40, 86, gh + 60); ctx.stroke();
     }
-    ctx.fillStyle = 'rgba(255,255,255,0.07)';
-    ctx.fillRect(x - 2, cy - gh / 2, 4, gh);
+    ctx.fillStyle = 'rgba(255,255,255,0.08)'; ctx.fillRect(x - 2, cy - gh / 2, 4, gh);
     ctx.fillStyle = COL.cyan; ctx.shadowColor = COL.cyan; ctx.shadowBlur = FX * 10;
-    const fill = gh * Math.min(1, strength);
-    ctx.fillRect(x - 2, cy + gh / 2 - fill, 4, fill);
-    ctx.shadowBlur = 0;
+    const f = gh * clamp(s, 0, 1); ctx.fillRect(x - 2, cy + gh / 2 - f, 4, f); ctx.shadowBlur = 0;
     for (let i = 0; i < 3; i++) {
-      const ph = ((t * (0.6 + strength) + i / 3) % 1);
-      const cx = x + dir * (20 + ph * 46);
-      const yy = cy - 30 + i * 30;
-      ctx.save(); ctx.translate(cx, yy); ctx.rotate(right ? -tilt : tilt);
-      ctx.globalAlpha = (1 - ph) * (0.35 + 0.65 * strength);
+      const ph = ((t * (0.6 + s) + i / 3) % 1), cx = x + dir * (20 + ph * 46), yy = cy - 30 + i * 30;
+      ctx.save(); ctx.translate(cx, yy); ctx.globalAlpha = (1 - ph) * (0.35 + 0.65 * s);
       ctx.strokeStyle = COL.cyan; ctx.lineWidth = 3; ctx.shadowColor = COL.cyan; ctx.shadowBlur = FX * 12;
       ctx.beginPath(); ctx.moveTo(-dir * 5, -10); ctx.lineTo(dir * 7, 0); ctx.lineTo(-dir * 5, 10); ctx.stroke();
       ctx.beginPath(); ctx.moveTo(dir * 7, 0); ctx.lineTo(-dir * 16, 0); ctx.globalAlpha *= 0.5; ctx.stroke();
       ctx.restore();
     }
-    ctx.fillStyle = COL.dim; ctx.font = '600 10px system-ui'; ctx.textAlign = right ? 'right' : 'left';
-    const label = strength < 0.45 ? 'ZWAK' : strength < 0.75 ? 'MATIG' : 'VLAAG';
+    ctx.fillStyle = COL.ink; ctx.font = '600 10px system-ui'; ctx.textAlign = right ? 'right' : 'left';
     ctx.fillText('WIND', x + dir * 6, cy - gh / 2 - 18);
-    ctx.fillStyle = COL.cyan; ctx.fillText(label + (right ? ' ←' : ' →'), x + dir * 6, cy - gh / 2 - 6);
+    ctx.fillStyle = COL.cyan; ctx.fillText((s < 0.45 ? 'ZWAK' : s < 0.75 ? 'MATIG' : 'VLAAG') + (right ? ' ←' : ' →'), x + dir * 6, cy - gh / 2 - 6);
   }
 
-  function drawCoreHighlight(t) {
-    if (tut.hl !== 'core' || fx.coreGone) return;
-    const c = W2S(sim.core.position.x, sim.core.position.y);
-    const p = 0.5 + 0.5 * Math.sin(t * 3);
-    ctx.save(); ctx.setLineDash([6, 6]); ctx.lineDashOffset = -t * 20;
-    ctx.strokeStyle = `rgba(62,240,255,${0.4 + 0.5 * p})`; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(c.x, c.y - 34 * cam.s, (88 + p * 6) * cam.s, 0, Math.PI * 2); ctx.stroke();
+  function drawFx() {
+    for (const p of fx.dust) {
+      const c = W2S(p.x, p.y);
+      ctx.fillStyle = `rgba(190,160,120,${0.35 * Math.min(1, p.life)})`;
+      ctx.beginPath(); ctx.arc(c.x, c.y, p.r * cam.s, 0, Math.PI * 2); ctx.fill();
+    }
+    for (const p of fx.dropped) {
+      const c = W2S(p.x, p.y);
+      ctx.save(); ctx.translate(c.x, c.y); ctx.scale(cam.s, cam.s); ctx.rotate(p.rot); ctx.translate(0, -14); Pilo.item(ctx, p.id); ctx.restore();
+    }
+    for (const p of fx.parts) {
+      const c = W2S(p.x, p.y);
+      ctx.save(); ctx.translate(c.x, c.y); ctx.scale(cam.s, cam.s); ctx.rotate(p.rot);
+      Pilo.part(ctx, p.name, 0, 0, 0, { mood: 'dizzy', propAngle: p.spin, time: clock, fx: FX, stress: 1, coreColor: S.SCALE[S.STEPS - 1] });
+      ctx.restore();
+    }
+    for (const p of fx.bits) {
+      const c = W2S(p.x, p.y), s = p.size * cam.s;
+      ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(p.r); ctx.globalAlpha = Math.min(1, p.life);
+      ctx.beginPath(); ctx.arc(0, 0, s * 0.5, 0, Math.PI * 2); ctx.fillStyle = COL.brass; ctx.fill();
+      ctx.strokeStyle = '#7a4b1c'; ctx.lineWidth = 1.2; ctx.stroke();
+      ctx.beginPath(); ctx.arc(0, 0, s * 0.18, 0, Math.PI * 2); ctx.fillStyle = '#1a1410'; ctx.fill();
+      ctx.restore();
+    }
+    ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round';
+    for (const r of fx.rings) { const c = W2S(r.x, r.y); ctx.globalAlpha = Math.max(0, r.life); ctx.strokeStyle = r.col; ctx.lineWidth = Math.max(2, 8 * r.life * cam.s); ctx.beginPath(); ctx.arc(c.x, c.y, r.r * cam.s, 0, Math.PI * 2); ctx.stroke(); }
+    for (const p of fx.sparks) { const a = W2S(p.x, p.y), b = W2S(p.x - p.vx * 0.025, p.y - p.vy * 0.025); ctx.globalAlpha = Math.min(1, p.life * 2); ctx.strokeStyle = p.col; ctx.lineWidth = Math.max(1, 2 * cam.s); ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); }
     ctx.restore();
+    if (fx.winAt && clock - fx.winAt < 2.4) {
+      const k = clock - fx.winAt, a = Math.min(1, k * 3) * Math.min(1, (2.4 - k) * 2), sc = 0.8 + 0.2 * Math.min(1, k * 4);
+      ctx.save(); ctx.globalAlpha = a; ctx.translate(cam.w / 2, cam.top + 40); ctx.scale(sc, sc);
+      ctx.font = `900 ${Math.min(52, cam.w / 11)}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillStyle = COL.green; ctx.shadowColor = COL.green; ctx.shadowBlur = 24; ctx.fillText('LEVEL COMPLEET!', 0, 0);
+      ctx.restore();
+    }
+    if (fx.flash > 0) { ctx.fillStyle = `rgba(255,240,210,${fx.flash * 0.7})`; ctx.fillRect(0, 0, cam.w, cam.h); }
   }
 
   function drawDragGhost() {
     if (!drag || !drag.moved) return;
-    const p = partOf(drag.part);
-    ctx.save(); ctx.translate(drag.x, drag.y - 30);
-    ctx.globalAlpha = 0.9;
-    drawWeightIcon(ctx, p, Math.max(0.9, cam.s * p.r / 16 * 1.4));
-    ctx.restore();
-    const over = slotHit(drag.x, drag.y, 70);
-    if (over) {
-      const sw = slotWorld(over); const a = W2S(sw.x, sw.y);
+    const k = Math.max(1.2, cam.s * 1.2);
+    ctx.save(); ctx.translate(drag.x, drag.y - 50); ctx.scale(k, k); Pilo.item(ctx, drag.item); ctx.restore();
+    const h = handHit(drag.x, drag.y, 80);
+    if (h) {
+      const hw = handWorld(h), p = W2S(hw.x, hw.y);
       ctx.strokeStyle = COL.cyan; ctx.setLineDash([4, 4]); ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(drag.x, drag.y - 30); ctx.stroke(); ctx.setLineDash([]);
+      ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(drag.x, drag.y - 30); ctx.stroke(); ctx.setLineDash([]);
     }
   }
 
-  function drawTiltGauge() {
-    if (fx.exploded || outro.on) return;
-    const c = W2S(0, -140);
-    const R = 34 * Math.max(0.8, cam.s);
-    const fa = level.failAngle * DEG, ga = level.greenAngle * DEG;
-    const base = -Math.PI / 2;
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = 'rgba(255,51,85,0.35)';
-    ctx.beginPath(); ctx.arc(c.x, c.y, R, base - fa * 2.2, base + fa * 2.2); ctx.stroke();
-    ctx.strokeStyle = 'rgba(57,255,136,0.6)';
-    ctx.beginPath(); ctx.arc(c.x, c.y, R, base - ga * 2.2, base + ga * 2.2); ctx.stroke();
-    const a = base + sim.beam.angle * 2.2;
-    ctx.strokeStyle = stressColor(beamStress()); ctx.lineWidth = 2; ctx.shadowColor = ctx.strokeStyle; ctx.shadowBlur = FX * 8;
-    ctx.beginPath(); ctx.moveTo(c.x, c.y); ctx.lineTo(c.x + Math.cos(a) * (R + 6), c.y + Math.sin(a) * (R + 6)); ctx.stroke();
-    ctx.shadowBlur = 0;
-  }
-
-  // ---------- outro: the grand mobile ----------
-  // After level 1 the camera pulls back: your rig hangs from a thread in a giant mobile,
-  // with the silhouettes of the levels still to come.
+  // ---------- outro: the mobile ----------
   const outro = { on: false, t: 0 };
   const MOBILE = {
-    top: -1500,
-    arms: [
-      // main bar, then sub-bars; each hook gets an object
-      { x0: -900, x1: 900, y: -1500 },
-      { x0: -1300, x1: -500, y: -1000, hang: -900 },
-      { x0: 500, x1: 1300, y: -950, hang: 900 },
-    ],
+    arms: [{ x0: -900, x1: 900, y: -1500 }, { x0: -1300, x1: -500, y: -1000, hang: -900 }, { x0: 500, x1: 1300, y: -950, hang: 900 }],
     items: [
-      { kind: 'rig', x: -1300, y: -1000, label: '1' },
       { kind: 'boat', x: -500, y: -1000, drop: 380, label: '2 · De Boot' },
       { kind: 'tree', x: 500, y: -950, drop: 330, label: '3 · De Boom' },
       { kind: 'lighthouse', x: 1300, y: -950, drop: 300, label: '4 · De Vuurtoren' },
       { kind: 'crane', x: 0, y: -1500, drop: 520, label: '5 · De Kraan' },
     ],
   };
-  function startOutro() {
-    outro.on = true; outro.t = 0;
-    // Our rig is placed at the left hook of the left sub-bar: shift world view so the pivot sits there.
-    focus(1250, -250, Math.min(0.21, (cam.w - 24) / (2900 * cam.base)));
-    $('meter').hidden = true;
-  }
   function drawMobile() {
     if (!outro.on) return;
-    const a = Math.min(1, outro.t / 1.5);
-    const sway = Math.sin(clock * 0.6) * 0.02;
-    ctx.save();
-    ctx.globalAlpha = a;
-    // The level-1 rig's pivot (0,0) hangs from the left sub-bar end: draw a thread from (0,0) up.
-    // We position the mobile so that its item 'rig' lands at (0,0) in world units.
-    const off = { x: 1300, y: 1000 - 180 };
+    const a = Math.min(1, outro.t / 1.5), sway = Math.sin(clock * 0.6) * 0.02;
+    const off = { x: 1300, y: 600 };
     const P = (x, y) => W2S(x + off.x, y + off.y);
-    ctx.lineWidth = Math.max(1, 2 * cam.s * 4);
-    ctx.strokeStyle = 'rgba(62,240,255,0.55)'; ctx.shadowColor = COL.cyan; ctx.shadowBlur = FX * 10;
-    // ceiling thread
-    let p0 = P(0, MOBILE.top - 600), p1 = P(0, MOBILE.top);
+    ctx.save(); ctx.globalAlpha = a;
+    ctx.strokeStyle = 'rgba(214,160,90,0.85)'; ctx.lineWidth = Math.max(1.5, 8 * cam.s);
+    let p0 = P(0, -2200), p1 = P(0, -1500);
     ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.stroke();
     for (const arm of MOBILE.arms) {
-      const dy = (arm.x1 - arm.x0) * sway;
-      const l = P(arm.x0, arm.y - dy / 2), r = P(arm.x1, arm.y + dy / 2);
+      const dy = (arm.x1 - arm.x0) * sway, l = P(arm.x0, arm.y - dy / 2), r = P(arm.x1, arm.y + dy / 2);
       ctx.beginPath(); ctx.moveTo(l.x, l.y); ctx.lineTo(r.x, r.y); ctx.stroke();
-      if (arm.hang !== undefined) {
-        const h0 = P(arm.hang, MOBILE.top), h1 = P((arm.x0 + arm.x1) / 2, arm.y);
-        ctx.beginPath(); ctx.moveTo(h0.x, h0.y); ctx.lineTo(h1.x, h1.y); ctx.stroke();
-      }
+      if (arm.hang !== undefined) { const h0 = P(arm.hang, -1500), h1 = P((arm.x0 + arm.x1) / 2, arm.y); ctx.beginPath(); ctx.moveTo(h0.x, h0.y); ctx.lineTo(h1.x, h1.y); ctx.stroke(); }
     }
-    // thread down to our rig's pivot
-    p0 = P(-1300, -1000); p1 = W2S(0, 0);
-    ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.stroke();
-    ctx.shadowBlur = 0;
+    p0 = P(-1300, -1000); p1 = W2S(0, -150);
+    ctx.lineWidth = Math.max(1, 4 * cam.s); ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.stroke();
     for (const it of MOBILE.items) {
-      if (it.kind === 'rig') continue;
       const top = P(it.x, it.y), bot = P(it.x, it.y + it.drop);
-      ctx.strokeStyle = 'rgba(62,240,255,0.35)'; ctx.lineWidth = Math.max(1, 1.5 * cam.s * 4);
       ctx.beginPath(); ctx.moveTo(top.x, top.y); ctx.lineTo(bot.x, bot.y); ctx.stroke();
       silhouette(it.kind, bot.x, bot.y, cam.s * 3);
-      ctx.fillStyle = COL.dim; ctx.font = '600 12px system-ui'; ctx.textAlign = 'center';
+      ctx.fillStyle = '#e8d6b8'; ctx.font = '600 12px system-ui'; ctx.textAlign = 'center';
       ctx.fillText(it.label, bot.x, bot.y + 155 * cam.s * 3 + 16);
     }
     ctx.restore();
   }
   function silhouette(kind, x, y, k) {
-    // Simple neon outlines, k = scale (pixels per unit), shapes ~100 units tall below (x,y).
     ctx.save(); ctx.translate(x, y); ctx.scale(k, k);
-    ctx.strokeStyle = 'rgba(160,200,230,0.55)'; ctx.fillStyle = 'rgba(30,45,65,0.55)'; ctx.lineWidth = 1.5 / Math.max(0.05, k) ;
-    ctx.shadowColor = 'rgba(62,240,255,0.5)'; ctx.shadowBlur = FX * 8;
+    ctx.strokeStyle = 'rgba(214,160,90,0.9)'; ctx.fillStyle = 'rgba(80,52,30,0.8)'; ctx.lineWidth = 1.5 / Math.max(0.05, k);
     ctx.beginPath();
-    if (kind === 'boat') {
-      ctx.moveTo(-90, 60); ctx.lineTo(90, 60); ctx.lineTo(65, 105); ctx.lineTo(-65, 105); ctx.closePath();
-      ctx.moveTo(0, 0); ctx.lineTo(0, 60); ctx.moveTo(4, 5); ctx.lineTo(60, 52); ctx.lineTo(4, 52); ctx.closePath();
-    } else if (kind === 'tree') {
-      ctx.moveTo(-10, 140); ctx.lineTo(-6, 60); ctx.lineTo(6, 60); ctx.lineTo(10, 140); ctx.closePath();
-      ctx.moveTo(48, 40); ctx.arc(0, 40, 48, 0, Math.PI * 2);
-      ctx.moveTo(78, 70); ctx.arc(50, 70, 28, 0, Math.PI * 2);
-    } else if (kind === 'lighthouse') {
-      ctx.moveTo(-30, 150); ctx.lineTo(-16, 30); ctx.lineTo(16, 30); ctx.lineTo(30, 150); ctx.closePath();
-      ctx.moveTo(-20, 30); ctx.lineTo(-20, 8); ctx.lineTo(20, 8); ctx.lineTo(20, 30);
-      ctx.moveTo(-22, 8); ctx.lineTo(0, -8); ctx.lineTo(22, 8);
-    } else if (kind === 'crane') {
-      ctx.moveTo(-8, 150); ctx.lineTo(-8, 10); ctx.lineTo(8, 10); ctx.lineTo(8, 150);
-      ctx.moveTo(-50, 10); ctx.lineTo(110, 10); ctx.moveTo(-8, 10); ctx.lineTo(0, -10); ctx.lineTo(8, 10);
-      ctx.moveTo(100, 10); ctx.lineTo(100, 70); ctx.rect(88, 70, 24, 18);
-    }
+    if (kind === 'boat') { ctx.moveTo(-90, 60); ctx.lineTo(90, 60); ctx.lineTo(65, 105); ctx.lineTo(-65, 105); ctx.closePath(); ctx.moveTo(0, 0); ctx.lineTo(0, 60); ctx.moveTo(4, 5); ctx.lineTo(60, 52); ctx.lineTo(4, 52); ctx.closePath(); }
+    else if (kind === 'tree') { ctx.moveTo(-10, 140); ctx.lineTo(-6, 60); ctx.lineTo(6, 60); ctx.lineTo(10, 140); ctx.closePath(); ctx.moveTo(48, 40); ctx.arc(0, 40, 48, 0, Math.PI * 2); ctx.moveTo(78, 70); ctx.arc(50, 70, 28, 0, Math.PI * 2); }
+    else if (kind === 'lighthouse') { ctx.moveTo(-30, 150); ctx.lineTo(-16, 30); ctx.lineTo(16, 30); ctx.lineTo(30, 150); ctx.closePath(); ctx.moveTo(-20, 30); ctx.lineTo(-20, 8); ctx.lineTo(20, 8); ctx.lineTo(20, 30); ctx.moveTo(-22, 8); ctx.lineTo(0, -8); ctx.lineTo(22, 8); }
+    else { ctx.moveTo(-8, 150); ctx.lineTo(-8, 10); ctx.lineTo(8, 10); ctx.lineTo(8, 150); ctx.moveTo(-50, 10); ctx.lineTo(110, 10); ctx.moveTo(-8, 10); ctx.lineTo(0, -10); ctx.lineTo(8, 10); ctx.moveTo(100, 10); ctx.lineTo(100, 70); ctx.rect(88, 70, 24, 18); }
     ctx.fill(); ctx.stroke();
-    ctx.shadowBlur = 0;
-    ctx.fillStyle = 'rgba(160,200,230,0.6)'; ctx.font = '700 40px system-ui'; ctx.textAlign = 'center';
-    ctx.fillText('?', 0, kind === 'boat' ? 95 : 105);
+    ctx.fillStyle = '#f0d9b0'; ctx.font = '700 40px system-ui'; ctx.textAlign = 'center'; ctx.fillText('?', 0, kind === 'boat' ? 95 : 105);
     ctx.restore();
   }
 
+  // ---------- results ----------
+  function score() {
+    const green = sim.greenTime / level.duration, left = level.budget - spent();
+    let stars = 1; if (green >= 0.6) stars = 2; if (green >= 0.8 && left >= level.budget / 2) stars = 3;
+    return { stars, green, left };
+  }
+  function failText() {
+    const arm = sim.events.find(e => e.type === 'arm');
+    if (arm) return `De ${arm.item.name.toLowerCase()} was te zwaar voor zijn ${arm.hand === 'L' ? 'linker' : 'rechter'}arm. Kies iets lichters.`;
+    if (!placements.length) return 'Zonder iets in zijn handen blaast de wind hem om.';
+    const leanLeft = sim.theta < 0, windFromRight = level.wind.from === 'right';
+    if (leanLeft && windFromRight) {
+      if (placements.some(p => p.hand === 'L')) return 'Gewicht links helpt de wind juist. Probeer de andere hand.';
+      return 'De wind won: rechts mocht hij meer gewicht dragen.';
+    }
+    return 'Te veel gewicht aan één kant. Probeer een andere hand of een lichter voorwerp.';
+  }
+  function showBanner(title, text) {
+    $('bn-title').textContent = title; $('bn-text').textContent = text; $('bn-tap').textContent = 'Tik om opnieuw';
+    $('banner').hidden = false;
+  }
   function finishWin() {
     phase = 'done';
+    fx.winAt = clock;
+    for (let i = 0; i < (TOUCH ? 90 : 160); i++) {
+      const a = rand(0, Math.PI * 2), sp = rand(150, 900);
+      fx.sparks.push({ x: 0, y: -60, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: rand(0.6, 1.4), col: Math.random() < 0.5 ? COL.green : '#ffd27a' });
+    }
+    sfx.win();
     const { stars, green, left } = score();
-    const card = $('overlay').querySelector('.card');
-    card.className = 'card win';
+    $('overlay').querySelector('.card').className = 'card win';
     $('ov-kicker').textContent = 'LEVEL ' + level.id + ' VOLTOOID';
     $('ov-title').textContent = 'Pilo staat in balans';
     $('ov-stars').innerHTML = [0, 1, 2].map(i => `<span class="${i < stars ? '' : 'off'}">★</span>`).join('');
-    $('ov-text').textContent = `${Math.round(green * 100)}% van de tijd in balans, ${left} budget over. Elke plek waar Pilo overeind blijft, krijgt een plaats in het grote mobiel.`;
+    $('ov-text').textContent = `${Math.round(green * 100)}% van de tijd in het groen, ${left} budget over. Elke plek waar Pilo overeind blijft, krijgt een plaats in het grote mobiel.`;
     $('ov-next').hidden = false;
-    setTimeout(() => { $('overlay').hidden = false; }, 2600);
-    startOutro();
+    setTimeout(() => { $('overlay').hidden = false; }, 3600);
+    setTimeout(() => { outro.on = true; outro.t = 0; focus(1250, -500, Math.min(0.21, (cam.w - 24) / (2900 * cam.base))); }, 1400);
   }
 
-  function render(t) {
+  // ---------- frame ----------
+  function render(t, windS) {
     ctx.setTransform(cam.dpr, 0, 0, cam.dpr, 0, 0);
-    drawBackground();
-    const strength = phase === 'build' ? 0.35 : Math.max(0, sim.windForce / (level.wind.base * (1 + level.wind.gust)));
-    drawParticles(strength);
+    drawWorkshop(t, windS);
     drawMobile();
-    if (!outro.on || outro.t < 1) { ctx.save(); ctx.globalAlpha = outro.on ? 1 - outro.t : 1; drawPylon(); ctx.restore(); }
-    drawStruts(['hanger']);
-    drawWeights();
-    drawBeam();
-    drawCables();
-    drawStruts(['leg', 'brace']);
-    drawCore(t);
-    drawCoreHighlight(t);
-    if (!fx.exploded) drawAnchor(0, 0, 8, COL.cyan, t, false);
-    drawSlots(t);
+    drawPost();
+    drawPilo(t);
+    drawHandTargets(t);
     drawFx();
-    if (!outro.on) drawWindEdge(strength, t);
+    drawStreaks(windS);
+    if (!outro.on) drawWindEdge(windS, t);
     drawDragGhost();
-    return strength;
   }
-
-  // ---------- loop ----------
   function frame(now) {
     const dt = Math.min(0.05, (now - lastT) / 1000);
     lastT = now; clock += dt;
     timeScale = lerp(timeScale, targetScale, 1 - Math.pow(0.001, dt));
-    const stepping = phase === 'run' || (phase === 'done' && fx.failAt);
-    if (stepping) {
-      acc += dt * 1000 * timeScale;
+    if (phase === 'run' || (phase === 'done' && fx.failAt && !fx.fallAt)) {
+      acc += dt * timeScale;
       let n = 0;
-      while (acc >= FIXED && n < 4) { S.step(sim, FIXED); acc -= FIXED; n++; }
-      if (n === 4) acc = 0;
+      while (acc >= 1 / 120 && n < 8) { S.step(sim, 1 / 120); acc -= 1 / 120; n++; }
     } else acc = 0;
+    for (const e of sim.events) if (e.type === 'arm' && !fx.brokenArms[e.hand]) breakArm(e.hand);
 
     if (phase === 'run') {
-      const st = S.stabilityPct(sim);
-      $('stab-fill').style.width = st + '%';
-      $('stab-fill').style.background = stressColor(1 - st / 100);
-      $('stab-num').textContent = Math.round(st) + '%';
       $('timer').textContent = Math.max(0, level.duration - sim.t).toFixed(1) + 's';
       if (sim.state === 'lost') { phase = 'done'; beginFailure(); }
-      else if (sim.state === 'won') { winBurst(); tut.event('won'); finishWin(); }
+      else if (sim.state === 'won') { tut.event('won'); finishWin(); }
     }
-    if (fx.failAt && !fx.exploded && clock - fx.failAt > 0.75) explode();
-    if (fx.failAt && fx.exploded && !fx.lostShown && clock - fx.failAt > 2.4) {
+    if (fx.failAt && !fx.fallAt && clock - fx.failAt > 0.7) fall();
+    if (fx.fallAt && !fx.lostShown && clock - fx.fallAt > 1.9) {
       fx.lostShown = true;
       const first = tut.step === 2;
       tut.event('lost');
-      if (!first) showBanner('PILO VALT OM!', failReason(), 'Tik om Pilo weer op te bouwen');
+      if (!first) showBanner(['PILO VALT OM!', 'BOINK!', 'OEPS!'][Math.floor(Math.random() * 3)], failText());
     }
     if (outro.on) outro.t += dt;
     updateFx(dt);
     updateCamera(dt);
-    const strength = render(clock);
-    updateParticles(dt, strength);
+    const windS = phase === 'run' ? clamp(Math.abs(sim.wind) / (level.wind.base * (1 + level.wind.gust)), 0, 1) : 0.3;
+    updateBalanceBar();
+    render(clock, windS);
+    updateStreaks(dt, windS);
     requestAnimationFrame(frame);
   }
 
   // ---------- boot ----------
+  $('lvl-num').textContent = level.id;
+  $('lvl-name').textContent = level.name;
   buildTray();
+  buildBalanceBar();
   rebuild();
   resize();
   tut.show();
@@ -987,8 +766,6 @@
   window.addEventListener('resize', resize);
   window.addEventListener('orientationchange', () => setTimeout(resize, 150));
   if (window.visualViewport) window.visualViewport.addEventListener('resize', resize);
-  window.__balans = {
-    place, start, retry, tut, get sim() { return sim; }, get phase() { return phase; },
-  };
+  window.__balans = { place, start, retry, tut, get sim() { return sim; }, get phase() { return phase; }, fx };
   requestAnimationFrame(frame);
 })();

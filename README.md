@@ -3,9 +3,9 @@
 Minimalistische 2.5D physics-puzzelgame (vast zijaanzicht). Houd de kern in balans op een instabiele as tegen wind, binnen een strikt budget.
 
 - Puur statische site: `index.html`, `css/`, `js/`. Geen build-stap, geen server: werkt direct op GitHub Pages.
-- Physics: [Matter.js](https://github.com/liabru/matter-js) 0.20.0 (MIT), meegeleverd in `js/vendor/`.
-- `js/sim.js`: levels, physics, wind en spanningsmodel (ook headless te draaien in Node voor balans-tuning).
-- `js/game.js`: tekenen (canvas), HUD, slepen/tikken, mobiel liggend en staand.
+- Geen externe libraries. `js/sim.js`: balansmodel (Pilo op veervoet met gyroscoop, wind, voorwerpen per hand, armen met draaglast), ook headless in Node te draaien.
+- `js/pilo.js`: Pilo en zijn voorwerpen, procedureel getekend (gezichtjes, waterpas, losse onderdelen).
+- `js/game.js`: werkplaats-decor, neon-signalen (wind, balans in 15 stappen), tutorial, vier manieren van vallen, HUD.
 
 ## Lokaal spelen
 Open `index.html` in de browser, of `npx serve .`

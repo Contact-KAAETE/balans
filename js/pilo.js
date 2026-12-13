@@ -56,9 +56,11 @@
     // hose from shoulder (0,0) to an orb that swings against the tilt
     const sw = o.armSwing || 0;
     const ex = side * 27, ey = 30 + sw * side * 14;
+    const col = side < 0 ? o.armColL : o.armColR;
     c.beginPath(); c.moveTo(0, 0); c.quadraticCurveTo(side * 26, -8, ex, ey - 9);
+    if (col) { c.save(); c.strokeStyle = col; c.lineWidth = 11; c.globalAlpha = 0.55; c.shadowColor = col; c.shadowBlur = 12 * (o.fx || 1); c.stroke(); c.restore(); }
     c.strokeStyle = INK; c.lineWidth = 6.5; c.stroke();
-    c.strokeStyle = '#9aa3ad'; c.lineWidth = 4; c.stroke();
+    c.strokeStyle = col || '#9aa3ad'; c.lineWidth = 4; c.stroke();
     c.beginPath(); c.arc(ex, ey, 9, 0, Math.PI * 2);
     const g = c.createLinearGradient(0, ey - 9, 0, ey + 9);
     g.addColorStop(0, BRASS); g.addColorStop(0.5, BRASS); g.addColorStop(0.51, CYAN); g.addColorStop(1, '#bff9ff');
@@ -67,6 +69,7 @@
     c.beginPath(); c.arc(ex, ey + 3, 5, 0, Math.PI); c.fillStyle = CYAN; c.fill(); c.restore();
     // shoulder cap
     c.beginPath(); c.arc(0, 0, 5, 0, Math.PI * 2); c.fillStyle = BRASS; c.fill(); outline(c);
+    if (o.held) o.held(c, side, ex, ey);
   }
 
   function head(c, o) {
@@ -158,8 +161,8 @@
     spring(c, 0, -38 + bob, -33, 5, 2);
     spring(c, 0, -89 + bob, -85 + bob, 0, 0);
     part(c, 'wheel', LAYOUT.wheel.x, LAYOUT.wheel.y, 0, o);
-    part(c, 'armL', LAYOUT.armL.x, LAYOUT.armL.y, 0, o);
-    part(c, 'armR', LAYOUT.armR.x, LAYOUT.armR.y, 0, o);
+    if (!o.noArmL) part(c, 'armL', LAYOUT.armL.x, LAYOUT.armL.y, 0, o);
+    if (!o.noArmR) part(c, 'armR', LAYOUT.armR.x, LAYOUT.armR.y, 0, o);
     part(c, 'body', LAYOUT.body.x, LAYOUT.body.y, 0, o);
     part(c, 'head', LAYOUT.head.x, LAYOUT.head.y + bob, 0, o);
     part(c, 'prop', LAYOUT.prop.x, LAYOUT.prop.y + bob, 0, o);
@@ -168,5 +171,29 @@
     c.save(); c.translate(x, y); if (rot) c.rotate(rot); PARTS[name](c, o || {}); c.restore();
   }
 
-  root.Pilo = { draw, part, LAYOUT };
+  // Things Pilo can hold, drawn warm and simple. Origin = where the hand grips.
+  function item(c, id, s) {
+    c.save(); if (s) c.scale(s, s);
+    if (id === 'nut') {
+      c.beginPath(); for (let i = 0; i < 6; i++) { const a = Math.PI / 6 + i * Math.PI / 3; c.lineTo(Math.cos(a) * 9, 10 + Math.sin(a) * 9); } c.closePath();
+      c.fillStyle = '#a7adb5'; c.fill(); outline(c);
+      c.beginPath(); c.arc(0, 10, 3.6, 0, Math.PI * 2); c.fillStyle = '#4a4f57'; c.fill();
+    } else if (id === 'lamp') {
+      c.beginPath(); c.arc(0, 2, 5, Math.PI, 0); c.strokeStyle = BRASS_D; c.lineWidth = 2; c.stroke();
+      const g = c.createRadialGradient(0, 16, 1, 0, 16, 22); g.addColorStop(0, 'rgba(255,200,110,0.55)'); g.addColorStop(1, 'rgba(255,200,110,0)');
+      c.fillStyle = g; c.beginPath(); c.arc(0, 16, 22, 0, Math.PI * 2); c.fill();
+      c.beginPath(); c.rect(-8, 5, 16, 4); c.fillStyle = BRASS; c.fill(); outline(c);
+      c.beginPath(); c.rect(-7, 9, 14, 15); c.fillStyle = 'rgba(255,220,150,0.85)'; c.fill(); outline(c);
+      c.beginPath(); c.ellipse(0, 17, 2.5, 4, 0, 0, Math.PI * 2); c.fillStyle = '#fff3c4'; c.fill();
+      c.beginPath(); c.rect(-9, 24, 18, 4); c.fillStyle = BRASS; c.fill(); outline(c);
+    } else if (id === 'box') {
+      c.beginPath(); c.moveTo(-6, 6); c.lineTo(-6, 1); c.lineTo(6, 1); c.lineTo(6, 6); c.strokeStyle = '#2b2b2b'; c.lineWidth = 2.5; c.stroke();
+      c.beginPath(); c.rect(-17, 6, 34, 20); c.fillStyle = '#c0392b'; c.fill(); outline(c);
+      c.beginPath(); c.rect(-17, 6, 34, 6); c.fillStyle = '#e0533f'; c.fill(); outline(c);
+      c.beginPath(); c.rect(-3, 11, 6, 4); c.fillStyle = BRASS; c.fill();
+    }
+    c.restore();
+  }
+
+  root.Pilo = { draw, part, item, LAYOUT };
 })(window);
