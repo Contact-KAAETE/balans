@@ -21,8 +21,8 @@
   const LEVELS = [
     {
       id: 1,
-      name: 'De werkplaats',
-      habitat: 'workshop',
+      name: 'De zolder',
+      habitat: 'zolder',
       budget: 50,
       duration: 15,                 // seconds Pilo must stay up
       failAngle: 24,                // degrees: past this he can't recover
@@ -45,7 +45,7 @@
     {
       id: 2,
       name: 'De woonkamer',
-      habitat: 'living',
+      habitat: 'woonkamer',
       budget: 70,
       duration: 18,
       failAngle: 24,
@@ -66,6 +66,120 @@
       intro: { t: 'De woonkamer', s: 'De ventilator draait heen en weer: de wind komt nu eens van links, dan van rechts. Eén zware hand helpt maar één kant op.' },
       reward: 45,
       stars: [0.45, 0.55],
+    },
+    {
+      id: 3,
+      name: 'De hal',
+      habitat: 'hal',
+      element: 'tocht',
+      budget: 70,
+      duration: 20,
+      failAngle: 24,
+      greenAngle: 6,
+      pilo: { mass: 3, comH: 55, gyroMax: 100, kp: 1000, kd: 420, ki: 500 },
+      hands: [{ id: 'L', x: -49, y: -29, cap: 1.3 }, { id: 'R', x: 49, y: -29, cap: 1.3 }],
+      // The front door on the right swings open now and then: hard blasts of draught, calm in between.
+      wind: { mode: 'bursts', from: 'right', base: 25, amp: 150, period: 4.2, len: 1.6, gust: 0.25, h: 60 },
+      items: [
+        { id: 'umbrella', name: 'Paraplu', mass: 0.6, cost: 15 },
+        { id: 'boots', name: 'Laarzen', mass: 1.1, cost: 25 },
+        { id: 'parcel', name: 'Pakketje', mass: 1.5, cost: 35 },
+      ],
+      intro: { t: 'De hal', s: 'Af en toe zwaait de voordeur open: dan komt er een harde windstoot binnen. Daartussen is het stil. Houd Pilo overeind tijdens de stoten.' },
+      reward: 55,
+      stars: [0.5, 0.65],
+    },
+    {
+      id: 4,
+      name: 'De keuken',
+      habitat: 'keuken',
+      element: 'trillen',
+      budget: 75,
+      duration: 20,
+      failAngle: 24,
+      greenAngle: 6,
+      pilo: { mass: 3, comH: 55, gyroMax: 100, kp: 1000, kd: 420, ki: 500 },
+      hands: [{ id: 'L', x: -49, y: -29, cap: 1.3 }, { id: 'R', x: 49, y: -29, cap: 1.3 }],
+      // Pans boil over and the old stove rattles: the counter shakes fast, and steam pushes from the left.
+      wind: { mode: 'shake', from: 'left', base: 90, amp: 180, period: 0.8, gust: 0.5, h: 60 },
+      items: [
+        { id: 'egg', name: 'Ei', mass: 0.2, cost: 5 },
+        { id: 'kettle', name: 'Fluitketel', mass: 0.9, cost: 20 },
+        { id: 'pan', name: 'Koekenpan', mass: 1.2, cost: 30 },
+        { id: 'flour', name: 'Zak meel', mass: 1.7, cost: 40 },
+      ],
+      intro: { t: 'De keuken', s: 'Het fornuis rammelt en het aanrecht trilt. De stoom duwt van links. Zware spullen dempen het trillen, maar pas op zijn armen.' },
+      reward: 65,
+      stars: [0.45, 0.6],
+    },
+    {
+      id: 5,
+      name: 'De kelder',
+      habitat: 'kelder',
+      element: 'water',
+      budget: 70,
+      duration: 22,
+      failAngle: 24,
+      greenAngle: 6,
+      pilo: { mass: 3, comH: 55, gyroMax: 100, kp: 1000, kd: 420, ki: 500 },
+      hands: [{ id: 'L', x: -49, y: -29, cap: 1.3 }, { id: 'R', x: 49, y: -29, cap: 1.3 }],
+      // A leaking pipe drips into the bucket: whoever holds it gets heavier every second. The boiler blows from the left.
+      wind: { from: 'left', base: 90, gust: 0.6, h: 60 },
+      items: [
+        { id: 'bucket', name: 'Emmer (lekt vol)', mass: 0.7, cost: 10, fill: 0.04, maxMass: 1.6 },
+        { id: 'bottle', name: 'Fles', mass: 0.5, cost: 10 },
+        { id: 'barrel', name: 'Vaatje', mass: 1.2, cost: 30 },
+        { id: 'coal', name: 'Kolenschep', mass: 0.8, cost: 20 },
+      ],
+      intro: { t: 'De kelder', s: 'Er lekt water uit een buis. De emmer vangt het op en wordt elke seconde zwaarder. Kies goed welke hand hem draagt.' },
+      reward: 75,
+      stars: [0.45, 0.6],
+    },
+    {
+      id: 6,
+      name: 'De verborgen tuin',
+      habitat: 'tuin',
+      element: 'regen',
+      budget: 80,
+      duration: 22,
+      failAngle: 24,
+      greenAngle: 6,
+      pilo: { mass: 3, comH: 55, gyroMax: 100, kp: 1000, kd: 420, ki: 500 },
+      hands: [{ id: 'L', x: -49, y: -29, cap: 1.3 }, { id: 'R', x: 49, y: -29, cap: 1.3 }],
+      // A rain shower: the wind keeps flipping side without warning, and the watering can fills with rain.
+      wind: { mode: 'switch', base: 85, gust: 0.4, h: 60, seq: [2.6, 3.4, 1.9, 3.8, 2.2, 2.9, 1.6, 3.1, 2.4, 3.0] },
+      items: [
+        { id: 'can', name: 'Gieter (vult met regen)', mass: 0.3, cost: 10, fill: 0.04, maxMass: 1.2 },
+        { id: 'pot', name: 'Bloempot', mass: 0.8, cost: 20 },
+        { id: 'birdhouse', name: 'Vogelhuisje', mass: 1.0, cost: 25 },
+        { id: 'lantern', name: 'Tuinlantaarn', mass: 1.4, cost: 35 },
+      ],
+      intro: { t: 'De verborgen tuin', s: 'Het regent. De wind springt zonder waarschuwing van kant, en de gieter loopt vol met regen. Houd beide kanten in balans.' },
+      reward: 90,
+      stars: [0.4, 0.55],
+    },
+    {
+      id: 7,
+      name: 'De straat',
+      habitat: 'straat',
+      element: 'storm',
+      budget: 90,
+      duration: 25,
+      failAngle: 24,
+      greenAngle: 6,
+      pilo: { mass: 3, comH: 55, gyroMax: 100, kp: 1000, kd: 420, ki: 500 },
+      hands: [{ id: 'L', x: -49, y: -29, cap: 1.3 }, { id: 'R', x: 49, y: -29, cap: 1.3 }],
+      // Storm: wind sweeps back and forth with hard gusts on top, and the mailbag soaks up rain.
+      wind: { mode: 'storm', base: 0, amp: 85, period: 4.6, gust: 0.3, burst: 70, burstPeriod: 5.3, len: 1.2, h: 60 },
+      items: [
+        { id: 'mailbag', name: 'Postzak (wordt nat)', mass: 0.4, cost: 15, fill: 0.03, maxMass: 1.1 },
+        { id: 'sign', name: 'Straatbordje', mass: 0.7, cost: 20 },
+        { id: 'toolbox', name: 'Gereedschap', mass: 1.1, cost: 30 },
+        { id: 'tyre', name: 'Reservewiel', mass: 1.5, cost: 40 },
+      ],
+      intro: { t: 'De straat', s: 'Storm! De wind zwiept heen en weer, met harde stoten ertussen, en de postzak wordt steeds natter. Je laatste en zwaarste kamer.' },
+      reward: 120,
+      stars: [0.35, 0.5],
     },
   ];
 
@@ -137,6 +251,20 @@
   function windTorque(level, t) {
     const w = level.wind, ramp = Math.min(1, t / 2), mul = level.windMul || 1;
     const gust = w.gust * (level.gustMul || 1);
+    const g = 1 + gust * gustProfile(t);
+    const burst = (period, len) => { const ph = t % period; if (ph > len) return 0; return Math.sin(Math.PI * ph / len) ** 2; };
+    if (w.mode === 'bursts') return mul * ramp * (w.from === 'right' ? -1 : 1) * (w.base + w.amp * burst(w.period, w.len)) * g;
+    if (w.mode === 'shake') return mul * ramp * ((w.from === 'right' ? -1 : 1) * w.base + w.amp * Math.sin(t * 2 * Math.PI / w.period)) * g;
+    if (w.mode === 'switch') {
+      let acc = 0, i = 0, side = 1;
+      while (acc + w.seq[i % w.seq.length] < t) { acc += w.seq[i % w.seq.length]; i++; side = -side; }
+      const into = t - acc, prev = -side, k = Math.min(1, into / 0.5);
+      return mul * ramp * w.base * (prev + (side - prev) * k) * g;
+    }
+    if (w.mode === 'storm') {
+      const sw = w.amp * Math.sin(t * 2 * Math.PI / w.period);
+      return mul * ramp * (sw + Math.sign(sw || 1) * w.burst * burst(w.burstPeriod, w.len)) * g;
+    }
     if (w.mode === 'sweep') return mul * ramp * (w.base + w.amp * Math.sin(t * 2 * Math.PI / w.period)) * (1 + gust * gustProfile(t));
     const s = w.from === 'right' ? -1 : 1;
     return mul * s * w.base * ramp * (1 + gust * gustProfile(t));
@@ -145,7 +273,7 @@
   function createSim(baseLevel, placements, upgrades) {
     const level = applyUpgrades(baseLevel, upgrades);
     const held = {};
-    for (const p of placements) held[p.hand] = level.items.find(i => i.id === p.item);
+    for (const p of placements) { const it = level.items.find(i => i.id === p.item); held[p.hand] = it ? { ...it } : null; }
     const arms = {};
     for (const h of level.hands) arms[h.id] = { ...h, item: held[h.id] || null, stress: 0, over: 0, broken: false };
     return {
@@ -187,9 +315,10 @@
     sim.omega += acc * dt;
     sim.theta += sim.omega * dt;
 
-    // Arms: load against capacity, a bit more when he is swaying.
+    // Arms: load against capacity, a bit more when he is swaying. Buckets and cans fill up while he holds them.
     for (const a of Object.values(sim.arms)) {
       if (!a.item || a.broken) { a.stress = 0; continue; }
+      if (a.item.fill && sim.state === 'running') a.item.mass = Math.min(a.item.maxMass, a.item.mass + a.item.fill * dt);
       const s = (a.item.mass / a.cap) * (0.85 + Math.min(0.4, Math.abs(sim.omega) * (L.swayStress || 0.6)));
       a.stress = a.stress * 0.9 + s * 0.1;
       if (a.stress > 1 && sim.state === 'running') {

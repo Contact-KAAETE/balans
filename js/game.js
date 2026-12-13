@@ -9,8 +9,8 @@
   const $ = id => document.getElementById(id);
 
   // View box (world units) that must be visible at zoom 1. Post top (Pilo's foot) is at (0,0).
-  const VIEW = { x0: -235, x1: 235, y0: -185, y1: 240 };
-  const FLOOR_Y = 226;
+  const VIEW = { x0: -235, x1: 235, y0: -185, y1: 168 };
+  const FLOOR_Y = 152;
   const FOOT_TO_ORIGIN = 37; // Pilo's drawing origin sits this far above his wheel contact
 
   const COL = { cyan: '#3ef0ff', green: '#39ff88', yellow: '#ffe14d', red: '#ff3355', ink: '#f1e6d2', dim: '#b9a68a', white: '#ffffff', brass: '#c8893a' };
@@ -72,13 +72,15 @@
   const W2S = (x, y) => ({ x: cam.ox + x * cam.s, y: cam.oy + y * cam.s });
   const rot = (x, y, a) => ({ x: x * Math.cos(a) - y * Math.sin(a), y: x * Math.sin(a) + y * Math.cos(a) });
   const scaleCol = s => S.SCALE[S.colourStep(s)];
-  const windMax = () => level.wind.mode === 'sweep' ? (level.wind.amp + Math.abs(level.wind.base)) * (1 + level.wind.gust) : level.wind.base * (1 + level.wind.gust);
+  const windMax = () => { const w = level.wind; return (Math.abs(w.base || 0) + (w.amp || 0) + (w.burst || 0)) * (1 + w.gust); };
   function windStrength() { return phase === 'run' ? clamp(Math.abs(sim.wind) / windMax(), 0, 1) : 0.3; }
   // Which way the wind pushes now: +1 = to the right (wind from the left), -1 = to the left.
   function windDir() {
     if (phase === 'run' && Math.abs(sim.wind) > 1) return Math.sign(sim.wind);
-    if (level.wind.mode === 'sweep') return Math.sign(Math.sin(clock * 2 * Math.PI / level.wind.period)) || 1;
-    return level.wind.from === 'right' ? -1 : 1;
+    const w = level.wind;
+    if (w.mode === 'sweep' || w.mode === 'storm') return Math.sign(Math.sin(clock * 2 * Math.PI / w.period)) || 1;
+    if (w.mode === 'switch') return Math.sign(Math.sin(clock * 0.9)) || 1;
+    return w.from === 'right' ? -1 : 1;
   }
   function handWorld(id) { const h = handOf(id); return rot(h.x, h.y + 6, sim.theta); }
 
@@ -145,7 +147,8 @@
     const k = 1 - Math.pow(0.02, dt);
     view.fx = lerp(view.fx, view.tfx, k); view.fy = lerp(view.fy, view.tfy, k);
     view.zoom = Math.exp(lerp(Math.log(view.zoom), Math.log(view.tzoom), k));
-    const sh = REDUCED ? 0 : fx.shake;
+    let sh = REDUCED ? 0 : fx.shake;
+    if (level.element === 'trillen' && phase === 'run' && sim) sh = Math.max(sh, 1.6 * Math.abs(Math.sin(sim.t * 2 * Math.PI / level.wind.period)));
     applyCamera(rand(-sh, sh), rand(-sh, sh));
   }
 
@@ -188,7 +191,7 @@
     $('overlay').hidden = true; $('shop').hidden = true;
     $('lvl-num').textContent = level.id;
     $('lvl-name').textContent = level.name;
-    buildTray(); rebuild(); resize(); tut.load(level); focusDefault();
+    buildTray(); rebuild(); resize(); tut.load(level); focusDefault(); drops = []; preloadDecor();
   }
 
   // ---------- failures: four different ways to fall ----------
@@ -686,13 +689,93 @@
     ctx.restore();
   }
 
+  // ---------- Martin's decor: background, midground and floor as parallax layers ----------
+  const FLOOR_FRAC = { zolder: 0.804, woonkamer: 0.792, hal: 0.801, keuken: 0.76, kelder: 0.76, tuin: 0.763, straat: 0.76 };
+  const DECOR = {};
+  function decor(name) {
+    if (!DECOR[name]) {
+      const d = {};
+      for (const l of ['bg', 'mid', 'floor']) {
+        const im = new Image();
+        im.src = `img/bg/${name === 'straat' && l === 'floor' ? 'kelder' : name}-${l}.webp`; // street floor not delivered yet: cobbles from the cellar
+        d[l] = im;
+      }
+      DECOR[name] = d;
+    }
+    return DECOR[name];
+  }
+  const ready = im => im && im.complete && im.naturalWidth > 0;
+  function drawDecor(name) {
+    if (!FLOOR_FRAC[name]) return false;
+    const d = decor(name);
+    if (!ready(d.bg)) return false;
+    const ft = FLOOR_FRAC[name], IW = 1600, IH = 900;
+    const yF1 = cam.cy + (FLOOR_Y - 14 - (VIEW.y0 + VIEW.y1) / 2) * cam.base; // floor line at zoom 1
+    const s0 = Math.max(cam.w * 1.15 / IW, yF1 / (ft * IH), (cam.h - yF1) / ((1 - ft) * IH)) * 1.02;
+    const yF = W2S(0, FLOOR_Y - 14).y, x0 = W2S(0, 0).x;
+    for (const [l, p] of [['bg', 0.35], ['mid', 0.7], ['floor', 1]]) {
+      const im = d[l]; if (!ready(im)) continue;
+      // props a bit smaller than the room behind them, so Pilo stays the star
+      const s = s0 * Math.pow(view.zoom, p) * (l === 'mid' ? 0.72 : 1), w = IW * s, h = IH * s;
+      const cx = cam.w / 2 + (x0 - cam.w / 2) * p, ya = yF1 + (yF - yF1) * p;
+      ctx.drawImage(im, cx - w / 2, ya - ft * h, w, h);
+    }
+    // Soft shade behind Pilo so he reads well against a busy room.
+    const pc = W2S(0, -60), r = 230 * cam.s;
+    const g = ctx.createRadialGradient(pc.x, pc.y, 0, pc.x, pc.y, r);
+    g.addColorStop(0, 'rgba(15,9,4,0.42)'); g.addColorStop(1, 'rgba(15,9,4,0)');
+    ctx.fillStyle = g; ctx.fillRect(pc.x - r, pc.y - r, 2 * r, 2 * r);
+    return true;
+  }
+  // Preload the current and next room.
+  function preloadDecor() { decor(level.habitat); const n = S.LEVELS[levelIdx + 1]; if (n) decor(n.habitat); }
+
+  // ---------- neon signals per element: drips, rain, shaking ----------
+  let drops = [];
+  function drawElement(t, windS) {
+    const el = level.element, dt = 1 / 60;
+    ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round';
+    if (el === 'water') {
+      // a leaking pipe above Pilo's hand that holds the bucket (or the middle)
+      const a = Object.values(sim.arms).find(x => x.item && x.item.fill && !x.broken);
+      const hp = a ? handWorld(a.id) : { x: 0, y: -20 };
+      if (Math.random() < 0.25) drops.push({ x: hp.x + rand(-4, 4), y: -190, vy: 0, kind: 'drip', tx: hp.y });
+      for (const p of drops) { p.vy += 900 * dt; p.y += p.vy * dt; }
+      drops = drops.filter(p => p.y < (p.tx || FLOOR_Y));
+      ctx.fillStyle = 'rgba(62,240,255,0.85)';
+      for (const p of drops) { const c = W2S(p.x, p.y); ctx.beginPath(); ctx.ellipse(c.x, c.y, 2.2 * cam.s, 4.5 * cam.s, 0, 0, Math.PI * 2); ctx.fill(); }
+      const pipe = W2S(hp.x - 40, -196), pe = W2S(hp.x + 6, -188);
+      ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = '#6b6f76'; ctx.fillRect(pipe.x, pipe.y, pe.x - pipe.x, 10 * cam.s);
+    } else if (el === 'regen' || el === 'storm') {
+      const n = (el === 'storm' ? 4 : 3);
+      for (let i = 0; i < n; i++) drops.push({ x: rand(VIEW.x0 - 200, VIEW.x1 + 200), y: VIEW.y0 - 80, vy: rand(700, 900) });
+      const slant = (phase === 'run' ? sim.wind / windMax() : 0) * 0.6;
+      for (const p of drops) { p.y += p.vy * dt; p.x += slant * p.vy * dt; }
+      drops = drops.filter(p => p.y < FLOOR_Y);
+      ctx.strokeStyle = 'rgba(62,240,255,0.55)'; ctx.lineWidth = Math.max(1.2, 1.6 * cam.s);
+      ctx.beginPath();
+      for (const p of drops) { const a = W2S(p.x, p.y), b = W2S(p.x - slant * 22, p.y - 22); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); }
+      ctx.stroke();
+      if (el === 'storm' && Math.random() < 0.004) fx.flash = Math.max(fx.flash, 0.35);
+    } else if (el === 'trillen') {
+      // shake marks next to the post, stronger when the counter rattles
+      const k = phase === 'run' ? clamp(Math.abs(Math.sin(sim.t * 2 * Math.PI / level.wind.period)), 0, 1) : 0.3;
+      ctx.strokeStyle = `rgba(62,240,255,${0.25 + 0.5 * k})`; ctx.lineWidth = 2;
+      for (const sd of [-1, 1]) for (let i = 0; i < 3; i++) {
+        const c = W2S(sd * (26 + i * 12), FLOOR_Y - 30);
+        ctx.beginPath(); ctx.arc(c.x, c.y, (10 + i * 8) * cam.s, sd < 0 ? Math.PI * 0.75 : -Math.PI * 0.25, sd < 0 ? Math.PI * 1.25 : Math.PI * 0.25); ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
   function drawPost() {
     const top = W2S(0, 0), bot = W2S(0, FLOOR_Y);
     const wpx = 9 * cam.s;
     const g = ctx.createLinearGradient(top.x - wpx, 0, top.x + wpx, 0);
     g.addColorStop(0, '#4d3019'); g.addColorStop(0.45, '#9a6a3c'); g.addColorStop(1, '#3d2614');
     ctx.fillStyle = g; ctx.fillRect(top.x - wpx, top.y, wpx * 2, bot.y - top.y);
-    for (const y of [40, 120, 190]) { const p = W2S(0, y); ctx.fillStyle = '#6e4626'; ctx.beginPath(); ctx.ellipse(p.x, p.y, 13 * cam.s, 5 * cam.s, 0, 0, Math.PI * 2); ctx.fill(); }
+    for (const y of [30, 80, 125]) { const p = W2S(0, y); ctx.fillStyle = '#6e4626'; ctx.beginPath(); ctx.ellipse(p.x, p.y, 13 * cam.s, 5 * cam.s, 0, 0, Math.PI * 2); ctx.fill(); }
     const base = W2S(-34, FLOOR_Y - 16); ctx.fillStyle = '#5a3a22'; ctx.fillRect(base.x, base.y, 68 * cam.s, 16 * cam.s);
     ctx.fillStyle = COL.brass; ctx.beginPath(); ctx.ellipse(top.x, top.y + 2 * cam.s, 16 * cam.s, 5 * cam.s, 0, 0, Math.PI * 2); ctx.fill();
     ctx.strokeStyle = '#7a4b1c'; ctx.lineWidth = 1.5; ctx.stroke();
@@ -706,7 +789,7 @@
     const held = (c, side, ex, ey) => {
       const a = sim.arms[side < 0 ? 'L' : 'R'];
       if (!a.item || a.broken || fx.fallAt) return;
-      c.save(); c.translate(ex, ey + 7); c.rotate(-sim.theta); Pilo.item(c, a.item.id); c.restore();
+      c.save(); c.translate(ex, ey + 7); c.rotate(-sim.theta); Pilo.item(c, a.item.id, 0, a.item.fill ? a.item.mass / a.item.maxMass : 0); c.restore();
     };
     const armCol = a => (!a.item || a.broken) ? null : scaleCol(clamp(a.stress, 0, 1));
     const windS = windStrength();
@@ -864,10 +947,17 @@
     const arm = sim.events.find(e => e.type === 'arm');
     if (arm) return `De ${arm.item.name.toLowerCase()} was te zwaar voor zijn ${arm.hand === 'L' ? 'linker' : 'rechter'}arm. Kies iets lichters.`;
     if (!placements.length) return 'Zonder iets in zijn handen blaast de wind hem om.';
-    if (level.wind.mode === 'sweep') {
+    const tip = save.coins >= 25 ? ' Tip: met je munten kun je Pilo upgraden.' : '';
+    const m = level.wind.mode;
+    if (m === 'sweep') {
       if (placements.length === 1) return 'De ventilator draait: gewicht in één hand helpt maar één kant op. Probeer beide handen.';
-      return 'De ventilator was te sterk. Kies een andere verdeling, of upgrade Pilo met je munten.';
+      return 'De ventilator was te sterk. Kies een andere verdeling.' + tip;
     }
+    if (m === 'bursts') return 'De voordeur blies hem om. Rechts wat gewicht vangt de stoten op, maar niet te zwaar.' + tip;
+    if (m === 'shake') return 'Het trillen en de stoom van links waren te veel. Gewicht links helpt tegen de stoom.' + tip;
+    if (m === 'switch') return 'De wind sprong van kant. Verdeel het gewicht over beide handen.' + tip;
+    if (m === 'storm') return 'De storm was te sterk. Verdeel het gewicht en maak Pilo sterker.' + tip;
+    if (placements.some(p => itemOf(p.item).fill)) return 'Het water maakte hem steeds zwaarder. Let op welke kant de emmer hangt.' + tip;
     const leanLeft = sim.theta < 0, windFromRight = level.wind.from === 'right';
     if (leanLeft && windFromRight) {
       if (placements.some(p => p.hand === 'L')) return 'Gewicht links helpt de wind juist. Probeer de andere hand.';
@@ -908,12 +998,14 @@
   // ---------- frame ----------
   function render(t, windS) {
     ctx.setTransform(cam.dpr, 0, 0, cam.dpr, 0, 0);
-    if (level.habitat === 'living') drawLivingRoom(t, windS); else drawWorkshop(t, windS);
+    const decorOk = drawDecor(level.habitat);
+    if (!decorOk) { if (level.habitat === 'woonkamer') drawLivingRoom(t, windS); else drawWorkshop(t, windS); }
     drawPost();
     drawPilo(t);
     drawHandTargets(t);
     drawFx();
-    if (level.habitat === 'living') drawFan(t, windS);
+    if (level.habitat === 'woonkamer' && !decorOk) drawFan(t, windS);
+    drawElement(t, windS);
     drawStreaks(windS);
     drawWindEdge(windS, t);
     drawDragGhost();
@@ -988,6 +1080,7 @@
   rebuild();
   resize();
   tut.load(level);
+  preloadDecor();
   view.fx = view.tfx; view.fy = view.tfy; view.zoom = view.tzoom;
   window.addEventListener('resize', resize);
   window.addEventListener('orientationchange', () => setTimeout(resize, 150));

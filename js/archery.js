@@ -12,6 +12,7 @@
     { dist: 30, radius: 0.65, wind: 2.6, gust: 0.5, guide: 0.3 },
     { dist: 36, radius: 0.55, wind: 3.4, gust: 0.7, guide: 0.2 },
     { dist: 42, radius: 0.45, wind: 4.2, gust: 0.9, guide: 0.12 },
+    { dist: 48, radius: 0.4, wind: 5.0, gust: 1.0, guide: 0.06 },
   ];
   // Rings from the centre out, as a share of the radius, and their coins.
   const RINGS = [
@@ -22,7 +23,7 @@
     { r: 1.0, coins: 2, name: 'De rand', col: '#f1e6d2' },
   ];
   // The bullseye chest per round: always enough for one 'geavanceerd' part (120-140), never an exclusive one (500+).
-  const CHEST = [150, 200, 260, 330, 400];
+  const CHEST = [150, 200, 260, 330, 400, 480];
   function ringCoins(ring, round) {
     if (ring.coins) return ring.coins;
     return Math.round(CHEST[Math.min(CHEST.length, round) - 1] * ring.share);
