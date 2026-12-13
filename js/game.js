@@ -906,6 +906,21 @@
     drawWindEdge(windS, t);
     drawDragGhost();
   }
+  // Portrait on a phone: show Pilo on the rotate screen and try to lock landscape where the browser allows it.
+  const portraitMq = matchMedia('(orientation: portrait) and (pointer: coarse), (orientation: portrait) and (max-width: 600px)');
+  function drawRotatePilo(t) {
+    if (!portraitMq.matches) return;
+    const c = $('rotate-pilo').getContext('2d');
+    c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, 240, 260);
+    const tilt = Math.sin(t * 1.4) * 0.12;
+    c.translate(120, 170); c.scale(1.4, 1.4); c.rotate(tilt);
+    Pilo.draw(c, { mat, time: t, fx: FX, mood: Math.abs(tilt) > 0.1 ? 'worried' : 'calm', coreColor: S.SCALE[0], levelColor: S.SCALE[Math.round(Math.abs(tilt) * 40)], bubble: -tilt * 4, propAngle: t * 6, armSwing: -tilt * 5 });
+  }
+  function tryLockLandscape() {
+    try { if (screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(() => {}); } catch (_) {}
+  }
+  window.addEventListener('pointerdown', tryLockLandscape, { once: true });
+
   function frame(now) {
     const dt = Math.min(0.05, (now - lastT) / 1000);
     lastT = now; clock += dt;
@@ -930,6 +945,7 @@
       if (!first) showBanner(['PILO VALT OM!', 'BOINK!', 'OEPS!'][Math.floor(Math.random() * 3)], failText());
     }
     drawShopPilo(clock, dt);
+    drawRotatePilo(clock);
     updateFx(dt);
     updateCamera(dt);
     const windS = windStrength();
