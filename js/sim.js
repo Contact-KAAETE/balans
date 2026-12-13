@@ -38,19 +38,67 @@
         { id: 'lamp', name: 'Lantaarn', mass: 1.0, cost: 20 },
         { id: 'box', name: 'Gereedschapskist', mass: 1.6, cost: 35 },
       ],
+      intro: null,
+      reward: 30,
+      stars: [0.6, 0.8],      // green share for 2 and 3 stars
+    },
+    {
+      id: 2,
+      name: 'De woonkamer',
+      habitat: 'living',
+      budget: 70,
+      duration: 18,
+      failAngle: 24,
+      greenAngle: 6,
+      pilo: { mass: 3, comH: 55, gyroMax: 100, kp: 1000, kd: 420, ki: 500 },
+      hands: [
+        { id: 'L', x: -49, y: -29, cap: 1.3 },
+        { id: 'R', x: 49, y: -29, cap: 1.3 },
+      ],
+      // An oscillating fan on the floor sweeps left and right: the push changes side.
+      wind: { mode: 'sweep', from: 'sweep', base: -20, amp: 105, period: 3.2, gust: 0.1, h: 60 },
+      items: [
+        { id: 'cushion', name: 'Kussen', mass: 0.4, cost: 10 },
+        { id: 'book', name: 'Boek', mass: 0.9, cost: 20 },
+        { id: 'teapot', name: 'Theepot', mass: 1.2, cost: 30 },
+        { id: 'plant', name: 'Plant', mass: 1.6, cost: 40 },
+      ],
+      intro: { t: 'De woonkamer', s: 'De ventilator draait heen en weer: de wind komt nu eens van links, dan van rechts. Eén zware hand helpt maar één kant op.' },
+      reward: 45,
+      stars: [0.45, 0.55],
     },
   ];
+
+  // Upgrades for Pilo. Each tier changes his balance and his look. Prices rise steeply.
+  const UPGRADES = [
+    { id: 'gyro', name: 'Gyroscoop', desc: 'Sterkere tegenkracht', costs: [40, 100, 220, 450, 900] },
+    { id: 'foot', name: 'Veervoet', desc: 'Dempt het zwiepen', costs: [30, 80, 180, 380] },
+    { id: 'arms', name: 'Armen', desc: '+0,2 kg draaglast per arm', costs: [30, 80, 180, 380] },
+    { id: 'prop', name: 'Propeller', desc: 'Draait tegen de wind in', costs: [60, 150, 320, 650] },
+  ];
+  function applyUpgrades(level, up) {
+    up = up || {};
+    const P = { ...level.pilo };
+    P.gyroMax *= 1 + 0.12 * (up.gyro || 0);
+    P.kd *= 1 + 0.25 * (up.foot || 0);
+    P.kp *= 1 + 0.05 * (up.foot || 0);
+    const hands = level.hands.map(h => ({ ...h, cap: h.cap + 0.2 * (up.arms || 0) }));
+    const windMul = 1 - 0.06 * (up.prop || 0);
+    return { ...level, pilo: P, hands, windMul };
+  }
 
   function gustProfile(t) {
     return 0.55 * Math.sin(t * 0.9) + 0.3 * Math.sin(t * 2.3 + 1.7) + 0.15 * Math.sin(t * 5.1 + 0.4);
   }
   function windTorque(level, t) {
-    const w = level.wind, ramp = Math.min(1, t / 2);
+    const w = level.wind, ramp = Math.min(1, t / 2), mul = level.windMul || 1;
+    if (w.mode === 'sweep') return mul * ramp * (w.base + w.amp * Math.sin(t * 2 * Math.PI / w.period)) * (1 + w.gust * gustProfile(t));
     const s = w.from === 'right' ? -1 : 1;
-    return s * w.base * ramp * (1 + w.gust * gustProfile(t));
+    return mul * s * w.base * ramp * (1 + w.gust * gustProfile(t));
   }
 
-  function createSim(level, placements) {
+  function createSim(baseLevel, placements, upgrades) {
+    const level = applyUpgrades(baseLevel, upgrades);
     const held = {};
     for (const p of placements) held[p.hand] = level.items.find(i => i.id === p.item);
     const arms = {};
@@ -117,7 +165,7 @@
     }
   }
 
-  const api = { DEG, STEPS, SCALE, step, LEVELS, createSim, windTorque, gustProfile, colourStep };
+  const api = { DEG, STEPS, SCALE, step, LEVELS, UPGRADES, applyUpgrades, createSim, windTorque, gustProfile, colourStep };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.BalansSim = api;
 })(typeof window !== 'undefined' ? window : globalThis);

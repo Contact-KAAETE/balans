@@ -19,6 +19,24 @@
   const FX = TOUCH ? 0.35 : 1;
   const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+  // ---------- save: local now, shaped so it can sync to an account later ----------
+  const SAVE_KEY = 'balans.save';
+  function newId() { try { return crypto.randomUUID(); } catch (_) { return 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10); } }
+  function loadSave() {
+    let sv = null;
+    try { sv = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (_) {}
+    if (!sv || sv.v !== 1) sv = { v: 1, id: newId(), coins: 0, upgrades: {}, levels: {}, updatedAt: 0 };
+    sv.upgrades = Object.assign({ gyro: 0, foot: 0, arms: 0, prop: 0 }, sv.upgrades);
+    sv.levels = sv.levels || {};
+    return sv;
+  }
+  const save = loadSave();
+  function persist() { save.updatedAt = Date.now(); try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (_) {} }
+  const lvSave = id => save.levels[id] || (save.levels[id] = { stars: 0, bestGreen: 0, completions: 0 });
+  const unlocked = idx => idx === 0 || (save.levels[S.LEVELS[idx - 1].id] || {}).completions > 0;
+  let mat = Pilo.materials(save.upgrades);
+
+  let levelIdx = 0;
   let level = S.LEVELS[0];
   let placements = [];     // [{hand, item}]
   let sim = null;
@@ -50,6 +68,14 @@
   const W2S = (x, y) => ({ x: cam.ox + x * cam.s, y: cam.oy + y * cam.s });
   const rot = (x, y, a) => ({ x: x * Math.cos(a) - y * Math.sin(a), y: x * Math.sin(a) + y * Math.cos(a) });
   const scaleCol = s => S.SCALE[S.colourStep(s)];
+  const windMax = () => level.wind.mode === 'sweep' ? (level.wind.amp + Math.abs(level.wind.base)) * (1 + level.wind.gust) : level.wind.base * (1 + level.wind.gust);
+  function windStrength() { return phase === 'run' ? clamp(Math.abs(sim.wind) / windMax(), 0, 1) : 0.3; }
+  // Which way the wind pushes now: +1 = to the right (wind from the left), -1 = to the left.
+  function windDir() {
+    if (phase === 'run' && Math.abs(sim.wind) > 1) return Math.sign(sim.wind);
+    if (level.wind.mode === 'sweep') return Math.sign(Math.sin(clock * 2 * Math.PI / level.wind.period)) || 1;
+    return level.wind.from === 'right' ? -1 : 1;
+  }
   function handWorld(id) { const h = handOf(id); return rot(h.x, h.y + 6, sim.theta); }
 
   // ---------- audio ----------
@@ -121,7 +147,7 @@
 
   // ---------- flow ----------
   function rebuild() {
-    sim = S.createSim(level, placements);
+    sim = S.createSim(level, placements, save.upgrades);
     phase = 'build';
     timeScale = targetScale = 1;
     resetFx();
@@ -150,7 +176,16 @@
     phase = 'run'; selectedItem = null; focusDefault(); updateHud();
     tut.event('started');
   }
-  function retry() { $('overlay').hidden = true; outro.on = false; rebuild(); focusDefault(); tut.event('retry'); }
+  function retry() { $('overlay').hidden = true; rebuild(); focusDefault(); tut.event('retry'); }
+  function setLevel(idx) {
+    if (!S.LEVELS[idx] || !unlocked(idx)) return;
+    levelIdx = idx; level = S.LEVELS[idx];
+    placements = []; selectedItem = null; streaks = [];
+    $('overlay').hidden = true; $('shop').hidden = true;
+    $('lvl-num').textContent = level.id;
+    $('lvl-name').textContent = level.name;
+    buildTray(); rebuild(); resize(); tut.load(level); focusDefault();
+  }
 
   // ---------- failures: four different ways to fall ----------
   function beginFailure() {
@@ -248,27 +283,41 @@
     fx.rings = fx.rings.filter(r => r.life > 0);
   }
 
-  // ---------- tutorial / trailer ----------
+  // ---------- tutorial / coach per level ----------
   const tut = (() => {
-    let done = false;
-    try { done = localStorage.getItem('balans.tut2') === '1'; } catch (_) {}
-    let i = done ? 4 : 0;
-    const steps = [
-      { t: 'Dit is Pilo', s: 'Hij balanceert op één veervoet. Zijn gyroscoop vangt duwtjes op, maar niet alles.', wait: 'tap', hl: 'pilo', cam: () => focus(0, -70, 1.6) },
-      { t: 'Wind door het raam', s: 'De wind komt van rechts en duwt Pilo naar links. De balk onderin toont in 15 stappen hoe het gaat: groen is veilig, rood is kritiek.', wait: 'tap', hl: 'wind', cam: () => focus(70, -40, 1.15) },
-      { t: 'En als hij niets vasthoudt?', s: 'Druk op START en kijk goed.', wait: 'started', hl: 'start', cam: focusDefault },
-      { t: 'Oei, Pilo!', s: 'De windvlagen waren te sterk voor zijn gyroscoop. Geef hem iets te dragen. Maar in welke hand?', wait: 'tap', hl: null, cam: null },
-      { t: 'Geef Pilo iets vast', s: 'Sleep een voorwerp naar een hand. Elke arm kan maar zoveel tillen: te zwaar en hij breekt af.', wait: 'placed', hl: 'hands', cam: focusDefault },
-      { t: 'Klaar?', s: 'Houd Pilo 15 seconden overeind. Druk op START.', wait: 'started', hl: 'start', cam: null },
-      { t: '', s: '', wait: 'end', hl: null, cam: null },
-    ];
+    let steps = [], i = 0, home = 0, lv = null;
+    const END = { t: '', s: '', wait: 'end', hl: null, cam: null };
+    function stepsFor(L) {
+      if (L.id === 1) {
+        let done = false;
+        try { done = localStorage.getItem('balans.tut2') === '1'; } catch (_) {}
+        if (lvSave(1).completions > 0) done = true;
+        const st = [
+          { t: 'Dit is Pilo', s: 'Hij balanceert op één veervoet. Hij is nog van hout, met een eenvoudige gyroscoop. Duwtjes vangt hij op, maar niet alles.', wait: 'tap', hl: 'pilo', cam: () => focus(0, -70, 1.6), lock: true },
+          { t: 'Wind door het raam', s: 'De wind komt van rechts en duwt Pilo naar links. De balk onderin toont in 15 stappen hoe het gaat: groen is veilig, rood is kritiek.', wait: 'tap', hl: 'wind', cam: () => focus(70, -40, 1.15), lock: true },
+          { t: 'En als hij niets vasthoudt?', s: 'Druk op START en kijk goed.', wait: 'started', hl: 'start', cam: focusDefault, startOnly: true, firstRun: true },
+          { t: 'Oei, Pilo!', s: 'De windvlagen waren te sterk voor zijn gyroscoop. Geef hem iets te dragen. Maar in welke hand?', wait: 'tap', hl: null, cam: null, lock: true, retryOnTap: true },
+          { t: 'Geef Pilo iets vast', s: 'Sleep een voorwerp naar een hand. Elke arm kan maar zoveel tillen: te zwaar en hij breekt af.', wait: 'placed', hl: 'hands', cam: focusDefault },
+          { t: 'Klaar?', s: 'Houd Pilo 15 seconden overeind. Druk op START.', wait: 'started', hl: 'start', cam: null },
+          END,
+        ];
+        return { st, home: 4, first: done ? 4 : 0 };
+      }
+      const st = [];
+      const seen = lvSave(L.id).completions > 0;
+      if (L.intro && !seen) st.push({ t: L.intro.t, s: L.intro.s, wait: 'tap', hl: 'wind', cam: focusDefault, lock: true });
+      st.push({ t: 'Kies voor elke hand', s: 'Sleep voorwerpen naar Pilo. Let op de draaglast van zijn armen.', wait: 'placed', hl: 'hands', cam: focusDefault });
+      st.push({ t: 'Klaar?', s: `Houd Pilo ${L.duration} seconden overeind. Druk op START.`, wait: 'started', hl: 'start', cam: null });
+      st.push(END);
+      return { st, home: st.length - 3, first: 0 };
+    }
     function show() {
       const st = steps[i];
       $('coach').hidden = !st.t;
       $('coach-title').textContent = st.t;
       $('coach-text').textContent = st.s;
       $('coach-tap').hidden = st.wait !== 'tap';
-      $('coach-skip').hidden = i >= 4;
+      $('coach-skip').hidden = i >= home;
       for (const el of document.querySelectorAll('.glow')) el.classList.remove('glow');
       if (st.hl === 'start') $('btn-start').classList.add('glow');
       if (st.hl === 'hands') $('parts').classList.add('glow');
@@ -280,19 +329,22 @@
     const goto = n => { i = n; show(); };
     return {
       get step() { return i; },
-      get hl() { return steps[i].hl; },
+      get hl() { return steps[i] ? steps[i].hl : null; },
+      get firstRun() { return !!(steps[i] && steps[i].firstRun); },
+      load(L) { lv = L; const r = stepsFor(L); steps = r.st; home = r.home; i = r.first; show(); },
       show,
-      allows(what) { if (i <= 1 || i === 3) return false; if (i === 2) return what === 'start'; return true; },
-      tap() { if (steps[i].wait === 'tap') { if (i === 3) retry(); next(); return true; } return false; },
-      skip() { try { localStorage.setItem('balans.tut2', '1'); } catch (_) {} placements = []; rebuild(); goto(4); },
+      allows(what) { const st = steps[i]; if (!st) return true; if (st.lock) return false; if (st.startOnly) return what === 'start'; return true; },
+      tap() { const st = steps[i]; if (st && st.wait === 'tap') { if (st.retryOnTap) retry(); next(); return true; } return false; },
+      skip() { if (lv && lv.id === 1) { try { localStorage.setItem('balans.tut2', '1'); } catch (_) {} } placements = []; rebuild(); goto(home); },
       event(e) {
         const st = steps[i];
         if (e === 'placed' && st.wait === 'placed') next();
         else if (e === 'started' && st.wait === 'started') { $('coach').hidden = true; for (const el of document.querySelectorAll('.glow')) el.classList.remove('glow'); }
-        else if (e === 'lost' && i === 2) next();
-        else if (e === 'lost' && i >= 4) { goto(4); $('coach').hidden = true; }
-        else if (e === 'retry' && i >= 4 && i < 6) goto(placements.length ? 5 : 4);
-        else if (e === 'won') { try { localStorage.setItem('balans.tut2', '1'); } catch (_) {} goto(6); }
+        else if (e === 'lost' && st.firstRun) next();
+        else if (e === 'lost' && i >= home) { goto(home); $('coach').hidden = true; }
+        else if (e === 'retry' && i >= home && i < steps.length - 1) goto(placements.length ? home + 1 : home);
+        else if (e === 'retry' && i === steps.length - 1) goto(placements.length ? home + 1 : home);
+        else if (e === 'won') { if (lv && lv.id === 1) { try { localStorage.setItem('balans.tut2', '1'); } catch (_) {} } goto(steps.length - 1); }
       },
     };
   })();
@@ -318,7 +370,12 @@
     }
     $('balnum').textContent = `${n}/${S.STEPS}`;
   }
+  function updateCoins(gain) {
+    $('coins').textContent = save.coins;
+    if (gain) { const el = $('btn-coins'); el.classList.remove('gain'); void el.offsetWidth; el.classList.add('gain'); }
+  }
   function updateHud() {
+    updateCoins();
     const left = level.budget - spent();
     $('budget-left').textContent = left;
     $('budget-max').textContent = level.budget;
@@ -391,8 +448,80 @@
   $('btn-start').addEventListener('click', start);
   $('btn-reset').addEventListener('click', retry);
   $('ov-retry').addEventListener('click', retry);
-  $('ov-next').addEventListener('click', () => { $('ov-text').textContent = 'Level 2, De Boot, komt eraan: golven, een wiebelend dek en wind die draait.'; $('ov-next').hidden = true; });
+  $('ov-next').addEventListener('click', () => {
+    if (S.LEVELS[levelIdx + 1]) setLevel(levelIdx + 1);
+    else { $('ov-text').textContent = 'Meer kamers van Pilo\'s huis komen eraan: de zolder, de kelder en de verborgen tuin. Speel levels opnieuw voor extra munten.'; $('ov-next').hidden = true; }
+  });
+  $('ov-shop').addEventListener('click', openShop);
+  $('btn-coins').addEventListener('click', () => { if (phase !== 'run') openShop(); });
+  $('shop-close').addEventListener('click', closeShop);
   window.addEventListener('keydown', e => { if (e.key === ' ' || e.key === 'Enter') { if (!tut.tap()) start(); } if (e.key === 'r') retry(); });
+
+  // ---------- shop: spend balance coins on Pilo ----------
+  const shop = { open: false, from: null };
+  function openShop() {
+    shop.open = true; shop.from = $('overlay').hidden ? null : 'overlay';
+    $('overlay').hidden = true; $('shop').hidden = false; renderShop();
+  }
+  function closeShop() {
+    shop.open = false; $('shop').hidden = true;
+    if (shop.from === 'overlay') $('overlay').hidden = false;
+  }
+  function effectText(u, tier) {
+    if (u.id === 'gyro') return `Tegenkracht +${12 * tier}%`;
+    if (u.id === 'foot') return `Demping +${25 * tier}%`;
+    if (u.id === 'arms') return `Draaglast ${(1.3 + 0.2 * tier).toFixed(1).replace('.', ',')} kg per arm`;
+    return `Wind −${6 * tier}%`;
+  }
+  function renderShop() {
+    $('shop-coins').textContent = save.coins;
+    const list = $('shop-list'); list.innerHTML = '';
+    for (const u of S.UPGRADES) {
+      const tier = save.upgrades[u.id] || 0, max = u.costs.length, cost = u.costs[tier];
+      const row = document.createElement('div'); row.className = 'up';
+      const dots = u.costs.map((_, k) => `<i class="${k < tier ? 'on' : ''}"></i>`).join('');
+      const label = tier >= max ? 'MAX' : `<span class="coin"></span>${cost}`;
+      row.innerHTML = `<div class="nm">${u.name}</div><button class="btn buy" type="button">${label}</button>
+        <div class="ds">${u.desc}. Nu: ${tier ? effectText(u, tier) : 'basis'}${tier < max ? ' → ' + effectText(u, tier + 1) : ''}</div>
+        <div class="dots">${dots}</div>`;
+      const b = row.querySelector('.buy');
+      b.disabled = tier >= max || save.coins < cost;
+      b.addEventListener('click', () => buy(u));
+      list.appendChild(row);
+    }
+    const nextAt = mat.stage < 10 ? Pilo.totalForStage(mat.stage + 1) - mat.total : 0;
+    $('shop-look').innerHTML = `<b>Stage ${mat.stage}/10</b><br>${mat.name}<br>${mat.stage < 10 ? `Nog ${nextAt} upgrade${nextAt > 1 ? 's' : ''} tot: ${Pilo.STAGES[mat.stage].name}` : 'Volledig geüpgraded!'}`;
+    const lv = $('shop-levels'); lv.innerHTML = '';
+    S.LEVELS.forEach((L, idx) => {
+      const r = save.levels[L.id] || { stars: 0 };
+      const b = document.createElement('button'); b.type = 'button';
+      b.className = 'lv' + (idx === levelIdx ? ' cur' : '');
+      b.disabled = !unlocked(idx);
+      b.innerHTML = `<div class="k">LEVEL ${L.id}${unlocked(idx) ? '' : ' · OP SLOT'}</div><div class="n">${L.name}</div><div class="st">${'★'.repeat(r.stars)}${'☆'.repeat(3 - r.stars)}</div>`;
+      b.addEventListener('click', () => { shop.open = false; setLevel(idx); });
+      lv.appendChild(b);
+    });
+  }
+  function buy(u) {
+    const tier = save.upgrades[u.id] || 0, cost = u.costs[tier];
+    if (cost === undefined || save.coins < cost) { sfx.deny(); return; }
+    save.coins -= cost; save.upgrades[u.id] = tier + 1; persist();
+    mat = Pilo.materials(save.upgrades);
+    [784, 988, 1319].forEach((f, k) => setTimeout(() => tone(f, 0.25, 'triangle', 0.1), k * 70));
+    shopFlash = 1;
+    if (phase === 'build') rebuild();
+    updateCoins(true); renderShop();
+  }
+  let shopFlash = 0;
+  function drawShopPilo(t, dt) {
+    if (!shop.open) return;
+    const c = $('shop-pilo').getContext('2d');
+    c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, 300, 340);
+    shopFlash = Math.max(0, shopFlash - dt * 1.5);
+    if (shopFlash > 0) { c.fillStyle = `rgba(255,210,122,${shopFlash * 0.35})`; c.beginPath(); c.arc(150, 190, 130 * (1.2 - shopFlash * 0.4), 0, Math.PI * 2); c.fill(); }
+    c.translate(150, 200); c.scale(1.75, 1.75); c.rotate(Math.sin(t * 1.3) * 0.05);
+    Pilo.draw(c, { mat, mood: shopFlash > 0.2 ? 'happy' : 'calm', time: t, fx: 1, coreColor: S.SCALE[0], levelColor: S.SCALE[0], propAngle: t * 6, bob: Math.sin(t * 2) * 1.5, armSwing: Math.sin(t * 1.3) * 0.2 });
+  }
 
   // ---------- habitat: Pilo's attic workshop ----------
   function drawWorkshop(t, windS) {
@@ -453,6 +582,87 @@
     ctx.fillStyle = '#fff1c8'; ctx.beginPath(); ctx.arc(sh.x, sh.y + 27 * cam.s, 7 * cam.s, 0, Math.PI); ctx.fill();
   }
 
+  // ---------- habitat: the living room ----------
+  function drawLivingRoom(t, windS) {
+    const { w, h } = cam;
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, '#2a1c16'); g.addColorStop(0.65, '#3a271c'); g.addColorStop(1, '#4a3122');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+    // wallpaper stripes
+    ctx.fillStyle = 'rgba(255,220,170,0.035)';
+    for (let x = -2400; x <= 3600; x += 48) { const a = W2S(x, -2600), b = W2S(x + 22, FLOOR_Y); if (b.x < 0 || a.x > w) continue; ctx.fillRect(a.x, a.y, b.x - a.x, b.y - a.y); }
+    // wainscot
+    const wy = W2S(0, 120).y, fy0 = W2S(0, FLOOR_Y).y;
+    ctx.fillStyle = '#3b2418'; ctx.fillRect(0, wy, w, fy0 - wy);
+    ctx.fillStyle = 'rgba(255,200,140,0.08)'; ctx.fillRect(0, wy, w, Math.max(2, 3 * cam.s));
+    // fireplace (left), warm glow
+    const f0 = W2S(-330, 40), f1 = W2S(-170, FLOOR_Y);
+    ctx.fillStyle = '#6e4a36'; ctx.fillRect(f0.x, f0.y, f1.x - f0.x, f1.y - f0.y);
+    const m0 = W2S(-345, 30), m1 = W2S(-155, 44); ctx.fillStyle = '#4a2e1e'; ctx.fillRect(m0.x, m0.y, m1.x - m0.x, m1.y - m0.y);
+    const h0 = W2S(-300, 100), h1 = W2S(-200, FLOOR_Y); ctx.fillStyle = '#140c08'; ctx.fillRect(h0.x, h0.y, h1.x - h0.x, h1.y - h0.y);
+    const fl = 0.75 + 0.25 * Math.sin(t * 9) * Math.sin(t * 5.3);
+    const fc = W2S(-250, FLOOR_Y - 20);
+    const fg = ctx.createRadialGradient(fc.x, fc.y, 0, fc.x, fc.y, 260 * cam.s);
+    fg.addColorStop(0, `rgba(255,150,60,${0.35 * fl})`); fg.addColorStop(1, 'rgba(255,150,60,0)');
+    ctx.fillStyle = fg; ctx.fillRect(0, 0, w, h);
+    for (let k = 0; k < 3; k++) {
+      const x = -265 + k * 18, ht = (30 + 12 * Math.sin(t * 7 + k * 2)) * cam.s, b = W2S(x, FLOOR_Y - 8);
+      ctx.fillStyle = k === 1 ? '#ffd27a' : '#ff8a3c';
+      ctx.beginPath(); ctx.moveTo(b.x - 9 * cam.s, b.y); ctx.quadraticCurveTo(b.x, b.y - ht * 1.3, b.x + 9 * cam.s, b.y); ctx.fill();
+    }
+    // picture frames
+    for (const [x, y, fw, fh, c] of [[-290, -150, 70, 54, '#5d7f6a'], [-200, -140, 44, 60, '#8a5a4a'], [170, -160, 90, 64, '#5a6f8f']]) {
+      const a = W2S(x, y), b = W2S(x + fw, y + fh);
+      ctx.fillStyle = '#c8893a'; ctx.fillRect(a.x - 4 * cam.s, a.y - 4 * cam.s, b.x - a.x + 8 * cam.s, b.y - a.y + 8 * cam.s);
+      ctx.fillStyle = c; ctx.fillRect(a.x, a.y, b.x - a.x, b.y - a.y);
+      ctx.fillStyle = 'rgba(255,255,255,0.12)'; ctx.beginPath(); ctx.moveTo(a.x, b.y); ctx.lineTo((a.x + b.x) / 2, a.y + (b.y - a.y) * 0.4); ctx.lineTo(b.x, b.y); ctx.fill();
+    }
+    // sofa (right, back)
+    const s0 = W2S(150, 110), s1 = W2S(360, FLOOR_Y - 14);
+    ctx.fillStyle = '#7a3b3b'; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(s0.x, s0.y, s1.x - s0.x, s1.y - s0.y, 14 * cam.s) : ctx.rect(s0.x, s0.y, s1.x - s0.x, s1.y - s0.y); ctx.fill();
+    const c0 = W2S(165, 150), c1 = W2S(345, 175); ctx.fillStyle = '#934848'; ctx.fillRect(c0.x, c0.y, c1.x - c0.x, c1.y - c0.y);
+    ctx.fillStyle = '#c4618f'; const pc = W2S(190, 135); ctx.beginPath(); ctx.ellipse(pc.x, pc.y, 20 * cam.s, 14 * cam.s, -0.2, 0, Math.PI * 2); ctx.fill();
+    // floor: boards + carpet
+    const fy = fy0;
+    if (fy < h) {
+      const g2 = ctx.createLinearGradient(0, fy, 0, h);
+      g2.addColorStop(0, '#6b4528'); g2.addColorStop(1, '#2e1d10');
+      ctx.fillStyle = g2; ctx.fillRect(0, fy, w, h - fy);
+      const r0 = W2S(-150, FLOOR_Y), vx = W2S(0, 0).x;
+      ctx.fillStyle = '#7a2f3a'; ctx.beginPath(); ctx.moveTo(r0.x, fy + 4); ctx.lineTo(vx + 150 * cam.s, fy + 4); ctx.lineTo(vx + 260 * cam.s, h); ctx.lineTo(vx - 260 * cam.s, h); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,210,150,0.25)'; ctx.lineWidth = Math.max(1, 2 * cam.s); ctx.stroke();
+    }
+    // floor lamp
+    const lp = W2S(110, -40);
+    const lg = ctx.createRadialGradient(lp.x, lp.y, 0, lp.x, lp.y, 300 * cam.s);
+    lg.addColorStop(0, 'rgba(255,210,140,0.22)'); lg.addColorStop(1, 'rgba(255,210,140,0)');
+    ctx.fillStyle = lg; ctx.fillRect(0, 0, w, h);
+    const lb = W2S(110, FLOOR_Y); ctx.strokeStyle = '#2a1c14'; ctx.lineWidth = Math.max(1, 3 * cam.s);
+    ctx.beginPath(); ctx.moveTo(lb.x, lb.y); ctx.lineTo(lp.x, lp.y); ctx.stroke();
+    ctx.fillStyle = '#e8d2a6'; ctx.beginPath(); ctx.moveTo(lp.x - 16 * cam.s, lp.y - 30 * cam.s); ctx.lineTo(lp.x + 16 * cam.s, lp.y - 30 * cam.s); ctx.lineTo(lp.x + 26 * cam.s, lp.y + 4 * cam.s); ctx.lineTo(lp.x - 26 * cam.s, lp.y + 4 * cam.s); ctx.closePath(); ctx.fill();
+  }
+  // Oscillating fan in the foreground: its head turns with the wind direction.
+  let fanYaw = 0;
+  function drawFan(t, windS) {
+    const target = phase === 'run' ? clamp(sim.wind / windMax() * 1.6, -1, 1) : Math.sin(clock * 2 * Math.PI / level.wind.period);
+    fanYaw = lerp(fanYaw, target, 0.15);
+    const base = W2S(-140, FLOOR_Y + 6), head = W2S(-140, 120), k = cam.s;
+    ctx.save();
+    ctx.fillStyle = '#2b3a3f'; ctx.beginPath(); ctx.ellipse(base.x, base.y, 34 * k, 9 * k, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#3d5257'; ctx.lineWidth = 7 * k; ctx.beginPath(); ctx.moveTo(base.x, base.y); ctx.lineTo(head.x, head.y); ctx.stroke();
+    const sx = Math.max(0.25, Math.abs(Math.cos(fanYaw * 0.9)));
+    ctx.translate(head.x + fanYaw * 10 * k, head.y);
+    ctx.scale(sx, 1);
+    ctx.fillStyle = '#3d5257'; ctx.beginPath(); ctx.arc(-fanYaw * 18 * k / sx, 0, 14 * k, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#9fb7bb'; ctx.lineWidth = 2.5 * k; ctx.beginPath(); ctx.arc(0, 0, 40 * k, 0, Math.PI * 2); ctx.stroke();
+    ctx.lineWidth = 1 * k; for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(Math.cos(a) * 40 * k, Math.sin(a) * 40 * k); ctx.stroke(); }
+    const spin = t * (8 + windS * 30);
+    ctx.fillStyle = 'rgba(200,230,235,0.45)';
+    for (let i = 0; i < 3; i++) { const a = spin + i * Math.PI * 2 / 3; ctx.beginPath(); ctx.ellipse(Math.cos(a) * 20 * k, Math.sin(a) * 20 * k, 18 * k, 8 * k, a, 0, Math.PI * 2); ctx.fill(); }
+    ctx.fillStyle = '#c8893a'; ctx.beginPath(); ctx.arc(0, 0, 6 * k, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+
   function drawPost() {
     const top = W2S(0, 0), bot = W2S(0, FLOOR_Y);
     const wpx = 9 * cam.s;
@@ -476,9 +686,9 @@
       c.save(); c.translate(ex, ey + 7); c.rotate(-sim.theta); Pilo.item(c, a.item.id); c.restore();
     };
     const armCol = a => (!a.item || a.broken) ? null : scaleCol(clamp(a.stress, 0, 1));
-    const windS = phase === 'run' ? clamp(Math.abs(sim.wind) / (level.wind.base * (1 + level.wind.gust)), 0, 1) : 0.3;
+    const windS = windStrength();
     return Object.assign({
-      mood, time: t, fx: FX, stress: st, coreColor: scaleCol(st),
+      mood, time: t, fx: FX, mat, coreColor: scaleCol(st), levelColor: scaleCol(st),
       bubble: -(sim.theta / DEG) / level.failAngle, look: failing ? Math.sign(sim.theta) : 1,
       armSwing: clamp(-(sim.theta / DEG) / 10, -1.2, 1.2) + Math.sin(t * 1.7) * 0.06,
       propAngle: t * (5 + windS * 18 + (failing ? 50 : 0)),
@@ -528,12 +738,13 @@
   function updateStreaks(dt, s) {
     const want = Math.round((18 + 50 * s) * (TOUCH ? 0.6 : 1));
     while (streaks.length < want) streaks.push(newStreak(streaks.length < want / 2));
-    const dir = level.wind.from === 'right' ? -1 : 1;
+    const dir = windDir();
     for (const p of streaks) { p.x += dir * (300 + 600 * s) * p.v * dt; p.y += Math.sin(clock * 2 + p.ph) * 12 * dt; p.life -= dt; }
-    streaks = streaks.filter(p => p.life > 0 && p.x > VIEW.x0 - 300);
+    streaks = streaks.filter(p => p.life > 0 && p.x > VIEW.x0 - 300 && p.x < VIEW.x1 + 300);
   }
   function newStreak(anywhere) {
-    return { x: anywhere ? rand(VIEW.x0 - 100, 280) : rand(220, 300), y: rand(-165, -40) + rand(-40, 120), v: rand(0.6, 1.3), len: rand(20, 60), life: rand(1.5, 3), ph: rand(0, 6) };
+    const d = windDir();
+    return { x: anywhere ? rand(VIEW.x0 - 100, 280) : d < 0 ? rand(220, 300) : rand(-330, -250), y: rand(-165, -40) + rand(-40, 120), v: rand(0.6, 1.3), len: rand(20, 60), life: rand(1.5, 3), ph: rand(0, 6) };
   }
   function drawStreaks(s) {
     ctx.save(); ctx.lineCap = 'round'; ctx.globalCompositeOperation = 'lighter';
@@ -545,7 +756,7 @@
     ctx.restore();
   }
   function drawWindEdge(s, t) {
-    const right = level.wind.from === 'right';
+    const right = windDir() < 0;
     const x = right ? cam.w - 14 : 14, dir = right ? -1 : 1;
     const cy = Math.max(cam.cy - 70, cam.top + 90), gh = 90;
     if (tut.hl === 'wind') {
@@ -582,14 +793,14 @@
     for (const p of fx.parts) {
       const c = W2S(p.x, p.y);
       ctx.save(); ctx.translate(c.x, c.y); ctx.scale(cam.s, cam.s); ctx.rotate(p.rot);
-      Pilo.part(ctx, p.name, 0, 0, 0, { mood: 'dizzy', propAngle: p.spin, time: clock, fx: FX, stress: 1, coreColor: S.SCALE[S.STEPS - 1] });
+      Pilo.part(ctx, p.name, 0, 0, 0, { mat, mood: 'dizzy', propAngle: p.spin, time: clock, fx: FX, levelColor: S.SCALE[S.STEPS - 1], coreColor: S.SCALE[S.STEPS - 1] });
       ctx.restore();
     }
     for (const p of fx.bits) {
       const c = W2S(p.x, p.y), s = p.size * cam.s;
       ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(p.r); ctx.globalAlpha = Math.min(1, p.life);
-      ctx.beginPath(); ctx.arc(0, 0, s * 0.5, 0, Math.PI * 2); ctx.fillStyle = COL.brass; ctx.fill();
-      ctx.strokeStyle = '#7a4b1c'; ctx.lineWidth = 1.2; ctx.stroke();
+      ctx.beginPath(); ctx.arc(0, 0, s * 0.5, 0, Math.PI * 2); ctx.fillStyle = mat.body.main; ctx.fill();
+      ctx.strokeStyle = mat.body.dark; ctx.lineWidth = 1.2; ctx.stroke();
       ctx.beginPath(); ctx.arc(0, 0, s * 0.18, 0, Math.PI * 2); ctx.fillStyle = '#1a1410'; ctx.fill();
       ctx.restore();
     }
@@ -619,65 +830,21 @@
     }
   }
 
-  // ---------- outro: the mobile ----------
-  const outro = { on: false, t: 0 };
-  const MOBILE = {
-    arms: [{ x0: -900, x1: 900, y: -1500 }, { x0: -1300, x1: -500, y: -1000, hang: -900 }, { x0: 500, x1: 1300, y: -950, hang: 900 }],
-    items: [
-      { kind: 'boat', x: -500, y: -1000, drop: 380, label: '2 · De Boot' },
-      { kind: 'tree', x: 500, y: -950, drop: 330, label: '3 · De Boom' },
-      { kind: 'lighthouse', x: 1300, y: -950, drop: 300, label: '4 · De Vuurtoren' },
-      { kind: 'crane', x: 0, y: -1500, drop: 520, label: '5 · De Kraan' },
-    ],
-  };
-  function drawMobile() {
-    if (!outro.on) return;
-    const a = Math.min(1, outro.t / 1.5), sway = Math.sin(clock * 0.6) * 0.02;
-    const off = { x: 1300, y: 600 };
-    const P = (x, y) => W2S(x + off.x, y + off.y);
-    ctx.save(); ctx.globalAlpha = a;
-    ctx.strokeStyle = 'rgba(214,160,90,0.85)'; ctx.lineWidth = Math.max(1.5, 8 * cam.s);
-    let p0 = P(0, -2200), p1 = P(0, -1500);
-    ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.stroke();
-    for (const arm of MOBILE.arms) {
-      const dy = (arm.x1 - arm.x0) * sway, l = P(arm.x0, arm.y - dy / 2), r = P(arm.x1, arm.y + dy / 2);
-      ctx.beginPath(); ctx.moveTo(l.x, l.y); ctx.lineTo(r.x, r.y); ctx.stroke();
-      if (arm.hang !== undefined) { const h0 = P(arm.hang, -1500), h1 = P((arm.x0 + arm.x1) / 2, arm.y); ctx.beginPath(); ctx.moveTo(h0.x, h0.y); ctx.lineTo(h1.x, h1.y); ctx.stroke(); }
-    }
-    p0 = P(-1300, -1000); p1 = W2S(0, -150);
-    ctx.lineWidth = Math.max(1, 4 * cam.s); ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.stroke();
-    for (const it of MOBILE.items) {
-      const top = P(it.x, it.y), bot = P(it.x, it.y + it.drop);
-      ctx.beginPath(); ctx.moveTo(top.x, top.y); ctx.lineTo(bot.x, bot.y); ctx.stroke();
-      silhouette(it.kind, bot.x, bot.y, cam.s * 3);
-      ctx.fillStyle = '#e8d6b8'; ctx.font = '600 12px system-ui'; ctx.textAlign = 'center';
-      ctx.fillText(it.label, bot.x, bot.y + 155 * cam.s * 3 + 16);
-    }
-    ctx.restore();
-  }
-  function silhouette(kind, x, y, k) {
-    ctx.save(); ctx.translate(x, y); ctx.scale(k, k);
-    ctx.strokeStyle = 'rgba(214,160,90,0.9)'; ctx.fillStyle = 'rgba(80,52,30,0.8)'; ctx.lineWidth = 1.5 / Math.max(0.05, k);
-    ctx.beginPath();
-    if (kind === 'boat') { ctx.moveTo(-90, 60); ctx.lineTo(90, 60); ctx.lineTo(65, 105); ctx.lineTo(-65, 105); ctx.closePath(); ctx.moveTo(0, 0); ctx.lineTo(0, 60); ctx.moveTo(4, 5); ctx.lineTo(60, 52); ctx.lineTo(4, 52); ctx.closePath(); }
-    else if (kind === 'tree') { ctx.moveTo(-10, 140); ctx.lineTo(-6, 60); ctx.lineTo(6, 60); ctx.lineTo(10, 140); ctx.closePath(); ctx.moveTo(48, 40); ctx.arc(0, 40, 48, 0, Math.PI * 2); ctx.moveTo(78, 70); ctx.arc(50, 70, 28, 0, Math.PI * 2); }
-    else if (kind === 'lighthouse') { ctx.moveTo(-30, 150); ctx.lineTo(-16, 30); ctx.lineTo(16, 30); ctx.lineTo(30, 150); ctx.closePath(); ctx.moveTo(-20, 30); ctx.lineTo(-20, 8); ctx.lineTo(20, 8); ctx.lineTo(20, 30); ctx.moveTo(-22, 8); ctx.lineTo(0, -8); ctx.lineTo(22, 8); }
-    else { ctx.moveTo(-8, 150); ctx.lineTo(-8, 10); ctx.lineTo(8, 10); ctx.lineTo(8, 150); ctx.moveTo(-50, 10); ctx.lineTo(110, 10); ctx.moveTo(-8, 10); ctx.lineTo(0, -10); ctx.lineTo(8, 10); ctx.moveTo(100, 10); ctx.lineTo(100, 70); ctx.rect(88, 70, 24, 18); }
-    ctx.fill(); ctx.stroke();
-    ctx.fillStyle = '#f0d9b0'; ctx.font = '700 40px system-ui'; ctx.textAlign = 'center'; ctx.fillText('?', 0, kind === 'boat' ? 95 : 105);
-    ctx.restore();
-  }
-
   // ---------- results ----------
   function score() {
     const green = sim.greenTime / level.duration, left = level.budget - spent();
-    let stars = 1; if (green >= 0.6) stars = 2; if (green >= 0.8 && left >= level.budget / 2) stars = 3;
+    const [g2, g3] = level.stars || [0.6, 0.8];
+    let stars = 1; if (green >= g2) stars = 2; if (green >= g3 && left >= level.budget / 2) stars = 3;
     return { stars, green, left };
   }
   function failText() {
     const arm = sim.events.find(e => e.type === 'arm');
     if (arm) return `De ${arm.item.name.toLowerCase()} was te zwaar voor zijn ${arm.hand === 'L' ? 'linker' : 'rechter'}arm. Kies iets lichters.`;
     if (!placements.length) return 'Zonder iets in zijn handen blaast de wind hem om.';
+    if (level.wind.mode === 'sweep') {
+      if (placements.length === 1) return 'De ventilator draait: gewicht in één hand helpt maar één kant op. Probeer beide handen.';
+      return 'De ventilator was te sterk. Kies een andere verdeling, of upgrade Pilo met je munten.';
+    }
     const leanLeft = sim.theta < 0, windFromRight = level.wind.from === 'right';
     if (leanLeft && windFromRight) {
       if (placements.some(p => p.hand === 'L')) return 'Gewicht links helpt de wind juist. Probeer de andere hand.';
@@ -698,27 +865,33 @@
     }
     sfx.win();
     const { stars, green, left } = score();
+    const rec = lvSave(level.id), first = rec.completions === 0;
+    let earn = first ? level.reward + 15 * stars : 5 * stars;
+    if (!first && stars > rec.stars) earn += 15 * (stars - rec.stars);
+    rec.completions++; rec.stars = Math.max(rec.stars, stars); rec.bestGreen = Math.max(rec.bestGreen, Math.round(green * 100) / 100);
+    save.coins += earn; persist();
+    setTimeout(() => { updateCoins(true); tone(1175, 0.2, 'triangle', 0.1); }, 1200);
     $('overlay').querySelector('.card').className = 'card win';
     $('ov-kicker').textContent = 'LEVEL ' + level.id + ' VOLTOOID';
     $('ov-title').textContent = 'Pilo staat in balans';
     $('ov-stars').innerHTML = [0, 1, 2].map(i => `<span class="${i < stars ? '' : 'off'}">★</span>`).join('');
-    $('ov-text').textContent = `${Math.round(green * 100)}% van de tijd in het groen, ${left} budget over. Elke plek waar Pilo overeind blijft, krijgt een plaats in het grote mobiel.`;
+    $('ov-text').innerHTML = `<div class="earn"><span class="coin"></span>+${earn} balansmunten</div>${Math.round(green * 100)}% van de tijd in het groen, ${left} budget over.${stars < 3 ? ' Meer sterren geven extra munten.' : ''}`;
     $('ov-next').hidden = false;
-    setTimeout(() => { $('overlay').hidden = false; }, 3600);
-    setTimeout(() => { outro.on = true; outro.t = 0; focus(1250, -500, Math.min(0.21, (cam.w - 24) / (2900 * cam.base))); }, 1400);
+    $('ov-next').textContent = S.LEVELS[levelIdx + 1] ? 'Volgend level' : 'Verder';
+    setTimeout(() => { if (!shop.open) $('overlay').hidden = false; }, 2600);
   }
 
   // ---------- frame ----------
   function render(t, windS) {
     ctx.setTransform(cam.dpr, 0, 0, cam.dpr, 0, 0);
-    drawWorkshop(t, windS);
-    drawMobile();
+    if (level.habitat === 'living') drawLivingRoom(t, windS); else drawWorkshop(t, windS);
     drawPost();
     drawPilo(t);
     drawHandTargets(t);
     drawFx();
+    if (level.habitat === 'living') drawFan(t, windS);
     drawStreaks(windS);
-    if (!outro.on) drawWindEdge(windS, t);
+    drawWindEdge(windS, t);
     drawDragGhost();
   }
   function frame(now) {
@@ -740,14 +913,14 @@
     if (fx.failAt && !fx.fallAt && clock - fx.failAt > 0.7) fall();
     if (fx.fallAt && !fx.lostShown && clock - fx.fallAt > 1.9) {
       fx.lostShown = true;
-      const first = tut.step === 2;
+      const first = tut.firstRun;
       tut.event('lost');
       if (!first) showBanner(['PILO VALT OM!', 'BOINK!', 'OEPS!'][Math.floor(Math.random() * 3)], failText());
     }
-    if (outro.on) outro.t += dt;
+    drawShopPilo(clock, dt);
     updateFx(dt);
     updateCamera(dt);
-    const windS = phase === 'run' ? clamp(Math.abs(sim.wind) / (level.wind.base * (1 + level.wind.gust)), 0, 1) : 0.3;
+    const windS = windStrength();
     updateBalanceBar();
     render(clock, windS);
     updateStreaks(dt, windS);
@@ -755,17 +928,21 @@
   }
 
   // ---------- boot ----------
+  // start at the first level not yet completed
+  levelIdx = Math.max(0, S.LEVELS.findIndex((L, i) => unlocked(i) && !(save.levels[L.id] || {}).completions));
+  if (levelIdx < 0 || !S.LEVELS[levelIdx]) levelIdx = 0;
+  level = S.LEVELS[levelIdx];
   $('lvl-num').textContent = level.id;
   $('lvl-name').textContent = level.name;
   buildTray();
   buildBalanceBar();
   rebuild();
   resize();
-  tut.show();
+  tut.load(level);
   view.fx = view.tfx; view.fy = view.tfy; view.zoom = view.tzoom;
   window.addEventListener('resize', resize);
   window.addEventListener('orientationchange', () => setTimeout(resize, 150));
   if (window.visualViewport) window.visualViewport.addEventListener('resize', resize);
-  window.__balans = { place, start, retry, tut, get sim() { return sim; }, get phase() { return phase; }, fx };
+  window.__balans = { place, start, retry, tut, setLevel, openShop, closeShop, buy: id => buy(S.UPGRADES.find(u => u.id === id)), save, get sim() { return sim; }, get phase() { return phase; }, get level() { return level; }, fx };
   requestAnimationFrame(frame);
 })();

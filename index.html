@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <title>Balans</title>
-  <meta name="claude:search" content="Balans is a minimalist physics puzzle game in a fixed side view. The player chooses which object Pilo, a little brass balance robot on one spring foot, holds in his left or right hand so he stays upright against the wind, within a budget. Warm attic workshop setting; neon only for wind streaks and a 15-step green-to-red balance bar. Arms can break when overloaded. A physics balance puzzle.">
+  <meta name="claude:search" content="Balans is a minimalist physics puzzle game in a fixed side view. The player chooses which object Pilo, a little balance robot on one spring foot (wooden at first, upgradable with earned balance coins to brass, steel and an ultra-modern robot), holds in his left or right hand so he stays upright against the wind, within a budget. Warm home settings (workshop, living room with an oscillating fan); neon only for wind streaks and a 15-step green-to-red balance bar. Arms can break when overloaded. A physics balance puzzle.">
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -18,6 +18,10 @@
       <div class="kicker">LEVEL <span id="lvl-num">1</span></div>
       <div class="title" id="lvl-name">De werkplaats</div>
     </div>
+    <button class="panel coins" id="btn-coins" type="button" aria-label="Upgrades">
+      <div class="kicker">MUNTEN</div>
+      <div class="value"><span class="coin"></span><span id="coins">0</span></div>
+    </button>
     <div class="panel budget" id="budget">
       <div class="kicker">BUDGET</div>
       <div class="value"><span id="budget-left">100</span><span class="of"> / <span id="budget-max">100</span></span></div>
@@ -65,7 +69,32 @@
       <p id="ov-text"></p>
       <div class="ov-actions">
         <button class="btn ghost" id="ov-retry" type="button">Opnieuw</button>
+        <button class="btn ghost" id="ov-shop" type="button">Upgraden</button>
         <button class="btn go" id="ov-next" type="button">Verder</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="overlay" id="shop" hidden>
+    <div class="card shop">
+      <div class="shop-head">
+        <div>
+          <div class="kicker">PILO'S WERKBANK</div>
+          <h1>Upgrades</h1>
+        </div>
+        <div class="shop-coins"><span class="coin"></span><span id="shop-coins">0</span></div>
+      </div>
+      <div class="shop-body">
+        <div class="shop-preview">
+          <canvas id="shop-pilo" width="300" height="340"></canvas>
+          <div class="shop-look" id="shop-look"></div>
+        </div>
+        <div class="shop-list" id="shop-list"></div>
+      </div>
+      <div class="kicker shop-sub">LEVELS</div>
+      <div class="shop-levels" id="shop-levels"></div>
+      <div class="ov-actions">
+        <button class="btn go" id="shop-close" type="button">Terug</button>
       </div>
     </div>
   </div>
