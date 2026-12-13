@@ -126,7 +126,7 @@
     const dpr = Math.min(window.devicePixelRatio || 1, TOUCH ? 1.5 : 2);
     const w = window.innerWidth, h = window.innerHeight;
     canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
-    const top = $('budget').getBoundingClientRect().bottom + 6;
+    const top = $('btn-coins').getBoundingClientRect().bottom + 6;
     const trayH = $('tray').getBoundingClientRect().height;
     document.documentElement.style.setProperty('--tray-h', trayH + 'px');
     document.documentElement.style.setProperty('--hud-h', (top - 6) + 'px');
@@ -154,7 +154,8 @@
 
   // ---------- flow ----------
   function rebuild() {
-    sim = S.createSim(level, placements, save.upgrades);
+    sim = S.createSim(level, null, save.upgrades); // live play: items arrive during the attempt
+    placements = []; steer.clear(); offerSeen = null;
     phase = 'build';
     timeScale = targetScale = 1;
     resetFx();
@@ -180,7 +181,7 @@
   function start() {
     if (phase !== 'build' || !tut.allows('start')) return;
     audio(); sfx.start();
-    phase = 'run'; selectedItem = null; focusDefault(); updateHud();
+    phase = 'run'; selectedItem = null; steer.clear(); focusDefault(); updateHud();
     tut.event('started');
   }
   function retry() { $('overlay').hidden = true; rebuild(); focusDefault(); tut.event('retry'); }
@@ -302,9 +303,8 @@
         const st = [
           { t: T('tut.1.t'), s: T('tut.1.s'), wait: 'tap', hl: 'pilo', cam: () => focus(0, -70, 1.6), lock: true },
           { t: T('tut.2.t'), s: T('tut.2.s'), wait: 'tap', hl: 'wind', cam: () => focus(70, -40, 1.15), lock: true },
-          { t: T('tut.3.t'), s: T('tut.3.s'), wait: 'started', hl: 'start', cam: focusDefault, startOnly: true, firstRun: true },
-          { t: T('tut.4.t'), s: T('tut.4.s'), wait: 'tap', hl: null, cam: null, lock: true, retryOnTap: true },
-          { t: T('tut.5.t'), s: T('tut.5.s'), wait: 'placed', hl: 'hands', cam: focusDefault },
+          { t: T('tut.steer.t'), s: T('tut.steer.s'), wait: 'tap', hl: null, cam: focusDefault, lock: true },
+          { t: T('tut.give.t'), s: T('tut.give.s'), wait: 'tap', hl: null, cam: focusDefault, lock: true },
           { t: T('tut.ready.t'), s: T('tut.ready.s', { n: L.duration }), wait: 'started', hl: 'start', cam: null },
           END,
         ];
@@ -313,10 +313,9 @@
       const st = [];
       const seen = lvSave(L.id).completions > 0;
       if (L.intro && !seen) st.push({ t: T('lv.' + L.id), s: T('lv.' + L.id + '.intro'), wait: 'tap', hl: 'wind', cam: focusDefault, lock: true });
-      st.push({ t: T('tut.hands.t'), s: T('tut.hands.s'), wait: 'placed', hl: 'hands', cam: focusDefault });
       st.push({ t: T('tut.ready.t'), s: T('tut.ready.s', { n: L.duration }), wait: 'started', hl: 'start', cam: null });
       st.push(END);
-      return { st, home: st.length - 3, first: 0 };
+      return { st, home: st.length - 2, first: 0 };
     }
     function show() {
       const st = steps[i];
@@ -350,8 +349,7 @@
         else if (e === 'started' && st.wait === 'started') { $('coach').hidden = true; for (const el of document.querySelectorAll('.glow')) el.classList.remove('glow'); }
         else if (e === 'lost' && st.firstRun) next();
         else if (e === 'lost' && i >= home) { goto(home); $('coach').hidden = true; }
-        else if (e === 'retry' && i >= home && i < steps.length - 1) goto(placements.length ? home + 1 : home);
-        else if (e === 'retry' && i === steps.length - 1) goto(placements.length ? home + 1 : home);
+        else if (e === 'retry' && i >= home) goto(home);
         else if (e === 'won') { if (lv && lv.id === 1) { try { localStorage.setItem('balans.tut2', '1'); } catch (_) {} } goto(steps.length - 1); }
       },
     };
@@ -384,37 +382,32 @@
   }
   function updateHud() {
     updateCoins();
-    const left = level.budget - spent();
-    $('budget-left').textContent = left;
-    $('budget-max').textContent = level.budget;
-    const f = $('budget-fill');
-    f.style.width = (left / level.budget * 100) + '%';
-    f.style.background = left / level.budget < 0.25 ? COL.red : left / level.budget < 0.5 ? COL.yellow : COL.cyan;
+    $('tray').classList.toggle('live', phase === 'run');
     $('btn-start').disabled = phase !== 'build' || !tut.allows('start');
     if (phase === 'build') $('timer').textContent = level.duration + 's';
+    updateQueue();
+  }
+  // Tray = the items Pilo will be handed, in order. They light up when they arrive and show the hand that took them.
+  function updateQueue() {
+    const given = sim ? sim.events.filter(e => e.type === 'give') : [];
+    const now = sim && sim.offer ? sim.offer.item.id : null;
     for (const el of document.querySelectorAll('.part')) {
-      const it = itemOf(el.dataset.part);
-      const used = placements.find(x => x.item === it.id);
-      el.classList.toggle('used', !!used);
-      el.classList.toggle('sel', selectedItem === it.id);
-      el.classList.toggle('cant', phase !== 'build' || !tut.allows('place') || (!used && left < it.cost));
-      el.querySelector('.badge').textContent = used ? (used.hand === 'L' ? 'L' : 'R') : '';
+      const g = given.find(e => e.item.id === el.dataset.part);
+      el.classList.toggle('used', !!g);
+      el.classList.toggle('sel', now === el.dataset.part);
+      el.classList.toggle('cant', false);
+      el.querySelector('.badge').textContent = g ? g.hand : '';
     }
   }
   function buildTray() {
     const wrap = $('parts'); wrap.innerHTML = '';
-    for (const it of level.items) {
+    for (const d of S.dropsFor(level)) {
+      const it = itemOf(d.item);
       const el = document.createElement('div');
       el.className = 'part'; el.dataset.part = it.id;
-      el.innerHTML = `<span class="badge"></span><canvas width="80" height="80"></canvas><span class="nm">${T('item.' + it.id).replace(/\s*\(.*\)$/, '')}</span><span class="cost">${it.mass.toFixed(1).replace('.', ',')} kg · ${it.cost}</span>`;
+      el.innerHTML = `<span class="badge"></span><canvas width="80" height="80"></canvas><span class="nm">${T('item.' + it.id).replace(/\s*\(.*\)$/, '')}</span><span class="cost">${it.mass.toFixed(1).replace('.', ',')} kg</span>`;
       const c = el.querySelector('canvas').getContext('2d');
       c.translate(40, 14); c.scale(1.7, 1.7); Pilo.item(c, it.id);
-      el.addEventListener('pointerdown', e => {
-        if (phase !== 'build' || !tut.allows('place')) return;
-        e.preventDefault(); audio();
-        drag = { item: it.id, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, moved: false };
-        try { el.releasePointerCapture(e.pointerId); } catch (_) {}
-      });
       wrap.appendChild(el);
     }
   }
@@ -440,15 +433,57 @@
     if (d.moved) { const h = handHit(e.clientX, e.clientY, 80); if (h) place(d.item, h); }
     else { selectedItem = selectedItem === d.item ? null : d.item; updateHud(); }
   });
+  // Live play (Martin, 2026-12-13): hold the left or right half of the screen to make Pilo lean that way.
+  // A short tap on a side while something is being handed over gives it to that hand.
+  const steer = {
+    ptrs: new Map(), keys: { L: false, R: false },
+    clear() { this.ptrs.clear(); this.keys.L = this.keys.R = false; this.apply(); },
+    apply() {
+      let v = 0;
+      for (const p of this.ptrs.values()) v += p.side;
+      if (this.keys.L) v -= 1; if (this.keys.R) v += 1;
+      if (sim) sim.input = clamp(v, -1, 1);
+      $('pad-l').classList.toggle('on', [...this.ptrs.values()].some(p => p.side < 0) || this.keys.L);
+      $('pad-r').classList.toggle('on', [...this.ptrs.values()].some(p => p.side > 0) || this.keys.R);
+    },
+  };
+  let offerSeen = null;
+  function giveTo(hand) {
+    if (!sim || !sim.offer) return;
+    const got = S.give(sim, hand);
+    if (got) { sfx.place(); fx.gave = { hand: got, at: clock }; updateQueue(); }
+  }
+  function steerDown(e) {
+    if (phase !== 'run') return false;
+    e.preventDefault();
+    const h = sim.offer ? handHit(e.clientX, e.clientY, 55) : null;
+    if (h) { giveTo(h); return true; }
+    steer.ptrs.set(e.pointerId, { side: e.clientX < cam.w / 2 ? -1 : 1, at: performance.now() });
+    steer.apply();
+    return true;
+  }
+  function steerUp(e) {
+    const p = steer.ptrs.get(e.pointerId); if (!p) return;
+    steer.ptrs.delete(e.pointerId); steer.apply();
+    if (phase === 'run' && sim.offer && performance.now() - p.at < 280) giveTo(p.side < 0 ? 'L' : 'R');
+  }
+  window.addEventListener('pointerup', steerUp);
+  window.addEventListener('pointercancel', steerUp);
+  for (const id of ['pad-l', 'pad-r']) $(id).addEventListener('pointerdown', e => { audio(); steerDown(e); });
+  window.addEventListener('keydown', e => {
+    if (phase !== 'run' || e.repeat) return;
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { const k = e.key === 'ArrowLeft' ? 'L' : 'R'; steer.keys[k] = true; steer.keys[k + 't'] = performance.now(); steer.apply(); }
+  });
+  window.addEventListener('keyup', e => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    const k = e.key === 'ArrowLeft' ? 'L' : 'R'; steer.keys[k] = false; steer.apply();
+    if (phase === 'run' && sim.offer && performance.now() - (steer.keys[k + 't'] || 0) < 280) giveTo(k);
+  });
   canvas.addEventListener('pointerdown', e => {
     audio();
     if (tut.tap()) return;
     if (!$('banner').hidden) { retry(); return; }
-    if (phase !== 'build') return;
-    const h = handHit(e.clientX, e.clientY, 60);
-    if (!h) { if (selectedItem) { selectedItem = null; updateHud(); } return; }
-    if (selectedItem) place(selectedItem, h);
-    else if (placements.some(p => p.hand === h) && tut.allows('place')) removeAt(h);
+    steerDown(e);
   });
   $('coach').addEventListener('pointerdown', e => { e.stopPropagation(); audio(); tut.tap(); });
   $('coach-skip').addEventListener('pointerdown', e => { e.stopPropagation(); tut.skip(); });
@@ -822,10 +857,10 @@
   }
 
   function drawHandTargets(t) {
-    if (phase !== 'build' || !tut.allows('place')) return;
-    const strong = !!(drag && drag.moved) || !!selectedItem || tut.hl === 'hands';
+    if (phase !== 'run' || !sim.offer) return;
+    const strong = true;
     for (const h of level.hands) {
-      const filled = placements.some(p => p.hand === h.id);
+      const filled = false;
       const hw = handWorld(h.id), p = W2S(hw.x, hw.y);
       const pulse = 0.5 + 0.5 * Math.sin(t * 3.2);
       ctx.save();
@@ -838,6 +873,16 @@
       ctx.fillText(T(h.id === 'L' ? 'hud.left' : 'hud.right'), p.x, p.y + 44 * cam.s);
       ctx.restore();
     }
+  }
+
+  // The item being handed over: floats above Pilo with a countdown ring; tap a side to choose the hand.
+  function drawOffer() {
+    const el = $('offer'), o = phase === 'run' && sim.offer;
+    el.hidden = !o; if (!o) return;
+    const left = clamp((o.until - sim.t) / (o.until - o.at), 0, 1);
+    const txt = T('offer.tap', { item: T('item.' + o.item.id).replace(/\s*\(.*\)$/, '').toLowerCase() });
+    if (el.dataset.k !== txt) { el.dataset.k = txt; $('offer-text').textContent = txt; }
+    const bar = $('offer-bar'); bar.style.width = (left * 100) + '%'; bar.classList.toggle('late', left < 0.35);
   }
 
   // ---------- neon signals: wind ----------
@@ -938,19 +983,21 @@
 
   // ---------- results ----------
   function score() {
-    const green = sim.greenTime / level.duration, left = level.budget - spent();
+    const green = sim.greenTime / level.duration, left = 0;
     const [g2, g3] = level.stars || [0.6, 0.8];
-    let stars = 1; if (green >= g2) stars = 2; if (green >= g3 && left >= level.budget / 2) stars = 3;
+    let stars = 1; if (green >= g2) stars = 2; if (green >= g3) stars = 3;
     return { stars, green, left };
   }
   function failText() {
     const arm = sim.events.find(e => e.type === 'arm');
     if (arm) return T('fail.arm', { item: T('item.' + arm.item.id).replace(/\s*\(.*\)$/, '').toLowerCase(), side: T(arm.hand === 'L' ? 'fail.left' : 'fail.right') });
-    if (!placements.length) return T('fail.empty');
+    if (!sim.steered) return T('fail.steer');
+    const stack = Object.values(sim.arms).find(a => a.item && a.item.stack > 1);
+    if (stack && sim.events.some(e => e.type === 'arm')) return T('fail.stack');
     const tip = save.coins >= 25 ? T('fail.tip') : '';
     const m = level.wind.mode;
     if (m === 'sweep') {
-      if (placements.length === 1) return T('fail.sweep1');
+      if (placements.length === 1 && false) return T('fail.sweep1');
       return T('fail.sweep2') + tip;
     }
     if (m === 'bursts') return T('fail.bursts') + tip;
@@ -960,10 +1007,9 @@
     if (placements.some(p => itemOf(p.item).fill)) return T('fail.water') + tip;
     const leanLeft = sim.theta < 0, windFromRight = level.wind.from === 'right';
     if (leanLeft && windFromRight) {
-      if (placements.some(p => p.hand === 'L')) return T('fail.wrongside');
-      return T('fail.tooLight');
+      return T('fail.lean');
     }
-    return T('fail.generic');
+    return T('fail.lean');
   }
   function showBanner(title, text) {
     $('bn-title').textContent = title; $('bn-text').textContent = text; $('bn-tap').textContent = T('lose.tap');
@@ -989,7 +1035,7 @@
     $('ov-kicker').textContent = T('win.kicker', { n: level.id });
     $('ov-title').textContent = T('win.title');
     $('ov-stars').innerHTML = [0, 1, 2].map(i => `<span class="${i < stars ? '' : 'off'}">★</span>`).join('');
-    $('ov-text').innerHTML = `<div class="earn"><span class="coin"></span>${T('win.coins', { n: earn })}</div>${T('win.text', { g: Math.round(green * 100), b: left })}${stars < 3 ? T('win.more') : ''}`;
+    $('ov-text').innerHTML = `<div class="earn"><span class="coin"></span>${T('win.coins', { n: earn })}</div>${T('win.text2', { g: Math.round(green * 100) })}${stars < 3 ? T('win.more') : ''}`;
     $('ov-next').hidden = false;
     $('ov-next').textContent = T(S.LEVELS[levelIdx + 1] ? 'win.next' : 'win.on');
     setTimeout(() => { if (!shop.open) $('overlay').hidden = false; }, 2600);
@@ -1004,6 +1050,7 @@
     drawPilo(t);
     drawHandTargets(t);
     drawFx();
+    drawOffer();
     if (level.habitat === 'woonkamer' && !decorOk) drawFan(t, windS);
     drawElement(t, windS);
     drawStreaks(windS);
@@ -1047,6 +1094,13 @@
       while (acc >= 1 / 120 && n < 8) { S.step(sim, 1 / 120); acc -= 1 / 120; n++; }
     } else acc = 0;
     for (const e of sim.events) if (e.type === 'arm' && !fx.brokenArms[e.hand]) breakArm(e.hand);
+    if (phase === 'run') {
+      if (sim.input) sim.steered = true;
+      placements = sim.events.filter(e => e.type === 'give').map(e => ({ hand: e.hand, item: e.item.id }));
+      const key = sim.offer ? sim.offer.at : null;
+      if (key !== offerSeen) { offerSeen = key; if (key !== null) tone(880, 0.12, 'triangle', 0.08); updateQueue(); }
+      if (fx.autoSeen !== sim.events.length) { fx.autoSeen = sim.events.length; updateQueue(); }
+    }
 
     if (phase === 'run') {
       $('timer').textContent = Math.max(0, level.duration - sim.t).toFixed(1) + 's';

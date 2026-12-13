@@ -56,7 +56,7 @@
         { id: 'R', x: 49, y: -29, cap: 1.3 },
       ],
       // An oscillating fan on the floor sweeps left and right: the push changes side.
-      wind: { mode: 'sweep', from: 'sweep', base: -20, amp: 105, period: 3.2, gust: 0.1, h: 60 },
+      wind: { mode: 'sweep', from: 'sweep', base: -20, amp: 75, period: 3.2, gust: 0.1, h: 60 },
       items: [
         { id: 'cushion', name: 'Kussen', mass: 0.4, cost: 10 },
         { id: 'book', name: 'Boek', mass: 0.9, cost: 20 },
@@ -270,15 +270,39 @@
     return mul * s * w.base * ramp * (1 + gust * gustProfile(t));
   }
 
+  // Play style (Martin, 2026-12-13): the player balances Pilo by holding left or right, which slides his
+  // counterweight. Items are handed to him during the attempt; the player taps the hand that takes them.
+  // If nobody chooses in time he grabs it with the hand on the side he is leaning to.
+  const CONTROL = { ctrlMax: 150, assist: 0.7, offerTime: 2.6, capMul: 1.6, slew: 7, damp: 180 };
+  function dropsFor(level) {
+    if (level.drops) return level.drops;
+    const n = level.items.length, d = level.duration;
+    return level.items.map((it, i) => ({ t: n > 1 ? 2.5 + i * (d - 6) / (n - 1) : 3, item: it.id }));
+  }
+  function give(sim, hand) {
+    const o = sim.offer; if (!o || sim.state !== 'running') return false;
+    let a = sim.arms[hand];
+    if (!a || a.broken) a = Object.values(sim.arms).find(x => !x.broken);
+    if (!a) { sim.offer = null; return false; }
+    const it = { ...o.item };
+    if (a.item) { it.mass += a.item.mass; it.stack = (a.item.stack || 1) + 1; it.fill = it.fill || a.item.fill; it.maxMass = Math.max(it.maxMass || 0, a.item.maxMass || 0) + (it.fill ? it.mass : 0); }
+    a.item = it; a.over = 0;
+    sim.events.push({ t: sim.t, type: 'give', hand: a.id, item: o.item, auto: !!o.auto });
+    sim.offer = null;
+    return a.id;
+  }
+
   function createSim(baseLevel, placements, upgrades) {
     const level = applyUpgrades(baseLevel, upgrades);
+    const live = !placements || level.mode !== 'classic';
     const held = {};
-    for (const p of placements) { const it = level.items.find(i => i.id === p.item); held[p.hand] = it ? { ...it } : null; }
+    for (const p of placements || []) { const it = level.items.find(i => i.id === p.item); held[p.hand] = it ? { ...it } : null; }
     const arms = {};
-    for (const h of level.hands) arms[h.id] = { ...h, item: held[h.id] || null, stress: 0, over: 0, broken: false };
+    for (const h of level.hands) arms[h.id] = { ...h, cap: live ? h.cap * CONTROL.capMul : h.cap, item: live ? null : held[h.id] || null, stress: 0, over: 0, broken: false };
     return {
       level, arms, theta: 0, omega: 0, integ: 0, gyro: 0, wind: 0, t: 0,
       state: 'running', cause: '', events: [], greenTime: 0, balance: 0, side: 0,
+      live, input: 0, ctrl: 0, offer: null, queue: live ? dropsFor(level).map(d => ({ ...d })) : [],
     };
   }
 
@@ -304,14 +328,27 @@
     const W = sim.state === 'running' ? windTorque(L, sim.t) * Math.cos(sim.theta) : 0;
     sim.wind = W;
     const G = gravityTorque(sim);
-    // Gyroscope: PID that saturates. Anti-windup: integrate only while not saturated.
+    // Items handed over during the attempt.
+    if (sim.live && sim.state === 'running') {
+      if (!sim.offer && sim.queue.length && sim.t >= sim.queue[0].t) {
+        const d = sim.queue.shift(), it = L.items.find(i => i.id === d.item);
+        if (it) sim.offer = { item: it, at: sim.t, until: sim.t + CONTROL.offerTime };
+      }
+      if (sim.offer && sim.t >= sim.offer.until) { sim.offer.auto = true; give(sim, sim.theta >= 0 ? 'R' : 'L'); }
+    }
+    // Player: holding left/right slides the counterweight; it moves quickly but not instantly.
+    const k = Math.min(1, CONTROL.slew * dt);
+    sim.ctrl += ((sim.state === 'running' ? sim.input : 0) - sim.ctrl) * k;
+    const C = sim.live ? sim.ctrl * CONTROL.ctrlMax * (L.ctrlMul || 1) : 0;
+    // Gyroscope: PID that saturates. Anti-windup: integrate only while not saturated. In live play it only assists.
+    const gMax = P.gyroMax * (sim.live ? CONTROL.assist : 1);
     let u = -(P.kp * sim.theta + P.kd * sim.omega + P.ki * sim.integ);
-    const sat = Math.abs(u) > P.gyroMax;
-    u = Math.max(-P.gyroMax, Math.min(P.gyroMax, u));
+    const sat = Math.abs(u) > gMax;
+    u = Math.max(-gMax, Math.min(gMax, u));
     if (!sat) sim.integ += sim.theta * dt;
     if (sim.state !== 'running') u = 0;
     sim.gyro = u;
-    const acc = (G + W + u - (P.damp || 30) * sim.omega) / inertia(sim);
+    const acc = (G + W + u + C - ((P.damp || 30) + (sim.live ? CONTROL.damp : 0)) * sim.omega) / inertia(sim);
     sim.omega += acc * dt;
     sim.theta += sim.omega * dt;
 
@@ -329,7 +366,7 @@
 
     // Balance severity for the HUD: how hard the gyro works plus how far he leans.
     const deg = sim.theta / DEG;
-    sim.balance = Math.min(1, Math.abs(u) / P.gyroMax * 0.55 + Math.abs(deg) / L.failAngle * 0.6);
+    sim.balance = Math.min(1, Math.abs(u) / gMax * (sim.live ? 0.25 : 0.55) + Math.abs(deg) / L.failAngle * (sim.live ? 0.95 : 0.6));
     sim.side = Math.abs(deg) > 0.4 ? Math.sign(deg) : Math.sign(-u) || 0;
 
     if (sim.state === 'running') {
@@ -339,7 +376,7 @@
     }
   }
 
-  const api = { DEG, STEPS, SCALE, step, LEVELS, PART_CATS, MAX_TIER, partOf, applyUpgrades, createSim, windTorque, gustProfile, colourStep };
+  const api = { DEG, STEPS, SCALE, CONTROL, give, dropsFor, step, LEVELS, PART_CATS, MAX_TIER, partOf, applyUpgrades, createSim, windTorque, gustProfile, colourStep };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.BalansSim = api;
 })(typeof window !== 'undefined' ? window : globalThis);

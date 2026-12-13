@@ -7,6 +7,7 @@
 
   L.nl = {
     'lang.name': 'Nederlands',
+    'tut.steer.t': 'Jij houdt hem in balans', 'tut.steer.s': 'Houd de linker- of rechterkant van het scherm ingedrukt: dan schuift Pilo zijn contragewicht die kant op en leunt hij mee. Los laten = rechtop.', 'tut.give.t': 'Onderweg krijgt hij spullen', 'tut.give.s': 'Tik snel links of rechts: die hand pakt het aan. Wacht je te lang, dan grijpt hij met de hand waar hij al naartoe helt.', 'offer.tap': 'Welke hand pakt de {item}?', 'fail.steer': 'Houd links of rechts ingedrukt om Pilo tegen de wind in te laten leunen.', 'fail.stack': 'Twee dingen in één hand werd te zwaar en zijn arm brak af. Verdeel ze over beide handen.', 'fail.lean': 'Hij helde te ver over. Stuur eerder bij, en geef zware spullen aan de kant waar de wind vandaan komt.', 'win.text2': '{g}% van de tijd in het groen.',
     'intro.with': 'met Pilo', 'hud.field': 'Speelveld',
     // start screen + menus
     'start.play': 'Spelen', 'start.upgrades': 'Upgrades', 'start.options': 'Opties', 'start.level': 'Level {n}',
@@ -23,7 +24,7 @@
     'tut.3.t': 'En als hij niets vasthoudt?', 'tut.3.s': 'Druk op START en kijk goed.',
     'tut.4.t': 'Oei, Pilo!', 'tut.4.s': 'De windvlagen waren te sterk voor zijn gyroscoop. Geef hem iets te dragen. Maar in welke hand?',
     'tut.5.t': 'Geef Pilo iets vast', 'tut.5.s': 'Sleep een voorwerp naar een hand. Elke arm kan maar zoveel tillen: te zwaar en hij breekt af.',
-    'tut.ready.t': 'Klaar?', 'tut.ready.s': 'Houd Pilo {n} seconden overeind. Druk op START.',
+    'tut.ready.t': 'Klaar?', 'tut.ready.s': 'Houd Pilo {n} seconden overeind. Druk op START en stuur bij met links en rechts.',
     'tut.hands.t': 'Kies voor elke hand', 'tut.hands.s': 'Sleep voorwerpen naar Pilo. Let op de draaglast van zijn armen.',
     // levels
     'lv.1': 'De zolder', 'lv.2': 'De woonkamer', 'lv.3': 'De hal', 'lv.4': 'De keuken', 'lv.5': 'De kelder', 'lv.6': 'De verborgen tuin', 'lv.7': 'De straat',
@@ -77,6 +78,7 @@
 
   L.en = {
     'lang.name': 'English',
+    'tut.steer.t': 'You keep him balanced', 'tut.steer.s': 'Hold the left or right side of the screen: Pilo slides his counterweight that way and leans with it. Let go to stand straight.', 'tut.give.t': 'Things get handed to him', 'tut.give.s': 'Tap left or right quickly: that hand takes it. Wait too long and he grabs it with the hand he is leaning towards.', 'offer.tap': 'Which hand takes the {item}?', 'fail.steer': 'Hold left or right to make Pilo lean into the wind.', 'fail.stack': 'Two things in one hand got too heavy and his arm broke off. Spread them over both hands.', 'fail.lean': 'He leaned too far. Correct earlier, and give heavy things to the side the wind comes from.', 'win.text2': '{g}% of the time in the green.',
     'intro.with': 'with Pilo', 'hud.field': 'Playing field',
     'start.play': 'Play', 'start.upgrades': 'Upgrades', 'start.options': 'Options', 'start.level': 'Level {n}',
     'opt.title': 'Options', 'opt.language': 'Language', 'opt.sound': 'Sound', 'opt.on': 'On', 'opt.off': 'Off', 'opt.intro': 'Watch the intro again', 'opt.close': 'Done',
@@ -139,6 +141,7 @@
 
   L.de = {
     'lang.name': 'Deutsch',
+    'tut.steer.t': 'Du hältst ihn im Gleichgewicht', 'tut.steer.s': 'Halte die linke oder rechte Bildschirmseite gedrückt: Pilo schiebt sein Gegengewicht dorthin und lehnt sich mit. Loslassen = gerade stehen.', 'tut.give.t': 'Unterwegs bekommt er Dinge', 'tut.give.s': 'Tippe schnell links oder rechts: diese Hand nimmt es. Wartest du zu lange, greift er mit der Hand, zu der er sich neigt.', 'offer.tap': 'Welche Hand nimmt: {item}?', 'fail.steer': 'Halte links oder rechts gedrückt, damit Pilo sich gegen den Wind lehnt.', 'fail.stack': 'Zwei Dinge in einer Hand waren zu schwer und sein Arm brach ab. Verteile sie auf beide Hände.', 'fail.lean': 'Er hat sich zu weit geneigt. Gegensteuern früher, und gib Schweres auf die Seite, von der der Wind kommt.', 'win.text2': '{g}% der Zeit im grünen Bereich.',
     'intro.with': 'mit Pilo', 'hud.field': 'Spielfeld',
     'start.play': 'Spielen', 'start.upgrades': 'Upgrades', 'start.options': 'Optionen', 'start.level': 'Level {n}',
     'opt.title': 'Optionen', 'opt.language': 'Sprache', 'opt.sound': 'Ton', 'opt.on': 'An', 'opt.off': 'Aus', 'opt.intro': 'Intro noch einmal ansehen', 'opt.close': 'Fertig',
@@ -196,6 +199,7 @@
 
   L.fr = {
     'lang.name': 'Français',
+    'tut.steer.t': 'C’est toi qui l’équilibres', 'tut.steer.s': 'Maintiens le côté gauche ou droit de l’écran : Pilo glisse son contrepoids de ce côté et se penche avec. Relâche pour qu’il se redresse.', 'tut.give.t': 'En route, on lui tend des objets', 'tut.give.s': 'Touche vite à gauche ou à droite : cette main le prend. Si tu attends trop, il l’attrape avec la main du côté où il penche.', 'offer.tap': 'Quelle main prend : {item} ?', 'fail.steer': 'Maintiens à gauche ou à droite pour que Pilo se penche contre le vent.', 'fail.stack': 'Deux objets dans une main, c’était trop lourd : son bras a cassé. Répartis-les sur les deux mains.', 'fail.lean': 'Il a trop penché. Corrige plus tôt et donne les objets lourds du côté d’où vient le vent.', 'win.text2': '{g} % du temps dans le vert.',
     'intro.with': 'avec Pilo', 'hud.field': 'Terrain de jeu',
     'start.play': 'Jouer', 'start.upgrades': 'Améliorations', 'start.options': 'Options', 'start.level': 'Niveau {n}',
     'opt.title': 'Options', 'opt.language': 'Langue', 'opt.sound': 'Son', 'opt.on': 'Activé', 'opt.off': 'Désactivé', 'opt.intro': "Revoir l'intro", 'opt.close': 'OK',
@@ -253,6 +257,7 @@
 
   L.es = {
     'lang.name': 'Español',
+    'tut.steer.t': 'Tú lo mantienes en equilibrio', 'tut.steer.s': 'Mantén pulsado el lado izquierdo o derecho de la pantalla: Pilo desliza su contrapeso hacia ese lado y se inclina. Suelta para que se enderece.', 'tut.give.t': 'Por el camino le dan cosas', 'tut.give.s': 'Toca rápido a la izquierda o a la derecha: esa mano lo coge. Si esperas demasiado, lo agarra con la mano hacia la que se inclina.', 'offer.tap': '¿Qué mano coge: {item}?', 'fail.steer': 'Mantén pulsado a la izquierda o a la derecha para que Pilo se incline contra el viento.', 'fail.stack': 'Dos cosas en una mano pesaban demasiado y se le rompió el brazo. Repártelas entre las dos manos.', 'fail.lean': 'Se inclinó demasiado. Corrige antes y da las cosas pesadas al lado de donde viene el viento.', 'win.text2': '{g} % del tiempo en verde.',
     'intro.with': 'con Pilo', 'hud.field': 'Campo de juego',
     'start.play': 'Jugar', 'start.upgrades': 'Mejoras', 'start.options': 'Opciones', 'start.level': 'Nivel {n}',
     'opt.title': 'Opciones', 'opt.language': 'Idioma', 'opt.sound': 'Sonido', 'opt.on': 'Sí', 'opt.off': 'No', 'opt.intro': 'Ver la intro otra vez', 'opt.close': 'Listo',

@@ -24,7 +24,7 @@
       <div class="kicker" data-i18n="hud.coins">MUNTEN</div>
       <div class="value"><span class="coin"></span><span id="coins">0</span></div>
     </button>
-    <div class="panel budget" id="budget">
+    <div class="panel budget" id="budget" hidden>
       <div class="kicker" data-i18n="hud.budget">BUDGET</div>
       <div class="value"><span id="budget-left">100</span><span class="of"> / <span id="budget-max">100</span></span></div>
       <div class="bar"><div class="fill" id="budget-fill"></div></div>
@@ -41,12 +41,15 @@
     </div>
   </div>
 
+  <div class="offer" id="offer" hidden><span class="arr">◀</span><span id="offer-text"></span><span class="arr">▶</span><i id="offer-bar"></i></div>
   <footer class="tray" id="tray">
+    <button class="pad" id="pad-l" type="button" data-i18n-aria="hud.left" aria-label="Links">◀</button>
     <div class="parts" id="parts"></div>
     <div class="actions">
       <button class="btn ghost" id="btn-reset" type="button" data-i18n-aria="hud.reset" aria-label="Opnieuw">↺</button>
       <button class="btn go" id="btn-start" type="button" data-i18n="hud.start">START</button>
     </div>
+    <button class="pad" id="pad-r" type="button" data-i18n-aria="hud.right" aria-label="Rechts">▶</button>
   </footer>
 
   <div class="coach" id="coach" hidden>
