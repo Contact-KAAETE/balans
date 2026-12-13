@@ -123,6 +123,7 @@
   function openChest() {
     if (!st) return;
     st.chest = { t: 0, coins: [], video: false };
+    countUp(st.coins || 0);
     const v = $('chest-video');
     if (!v) return;
     v.currentTime = 0;
@@ -130,6 +131,22 @@
     const useVideo = () => { if (st && st.chest) { st.chest.video = true; v.hidden = false; } };
     if (p && p.then) p.then(useVideo).catch(() => { v.hidden = true; });
     v.onended = () => { v.hidden = true; if (st && st.chest) st.chest.video = false; };
+  }
+  // Coin counter on top of the video (or the drawn chest): counts up to the round's amount.
+  let countTimer = 0;
+  function countUp(total) {
+    const el = $('chest-count'), num = $('chest-num');
+    clearInterval(countTimer); num.textContent = '0'; el.hidden = false;
+    const t0 = performance.now() + 900, dur = 1800;
+    countTimer = setInterval(() => {
+      const f = Math.max(0, Math.min(1, (performance.now() - t0) / dur));
+      const v = Math.round(total * (1 - Math.pow(1 - f, 3)));
+      if (num.textContent !== '+' + v) {
+        num.textContent = '+' + v; el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump');
+        if (v % 5 === 0 && f < 1) tone(1400 + Math.random() * 500, 0.05, 'triangle', 0.04);
+      }
+      if (f >= 1) clearInterval(countTimer);
+    }, 40);
   }
   function drawChest(c, dt) {
     const ch = st.chest; if (!ch || ch.video) return;
@@ -170,7 +187,7 @@
     }
     ch.coins = ch.coins.filter(p => p.life > 0 && p.y < H + 20);
     c.fillStyle = '#ffd34a'; c.font = `900 ${Math.min(48, W / 12)}px system-ui`; c.textAlign = 'center'; c.shadowColor = '#ffd34a'; c.shadowBlur = 20;
-    c.globalAlpha = open; c.fillText('ROOS! SCHATKIST!', cx, H * 0.18);
+    c.globalAlpha = open; c.fillText('ROOS! SCHATKIST!', cx, H * 0.3);
     c.restore();
   }
 
@@ -319,6 +336,7 @@
     $('bn2-done').addEventListener('click', () => {
       const s = st; st = null; cancelAnimationFrame(raf); $('bonus').hidden = true;
       const v = $('chest-video'); if (v) { v.pause(); v.hidden = true; }
+      clearInterval(countTimer); $('chest-count').hidden = true;
       if (s && s.opts.onDone) s.opts.onDone(s.coins || 0);
     });
     window.addEventListener('resize', resize);
