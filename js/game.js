@@ -918,6 +918,15 @@
     drawWindEdge(windS, t);
     drawDragGhost();
   }
+  // ---------- intro: Martin's promo video as title screen ----------
+  (function intro() {
+    const box = $('intro'), v = $('intro-video');
+    v.loop = true;
+    const p = v.play(); if (p && p.catch) p.catch(() => {});
+    $('intro-sound').addEventListener('click', e => { e.stopPropagation(); v.muted = !v.muted; if (!v.muted) { v.currentTime = 0; v.play().catch(() => {}); } $('intro-sound').textContent = v.muted ? '🔈 geluid aan' : '🔇 geluid uit'; });
+    $('intro-play').addEventListener('click', e => { e.stopPropagation(); audio(); tryLockLandscape(); v.pause(); box.hidden = true; resize(); });
+  })();
+
   // Portrait on a phone: show Pilo on the rotate screen and try to lock landscape where the browser allows it.
   const portraitMq = matchMedia('(orientation: portrait) and (pointer: coarse), (orientation: portrait) and (max-width: 600px)');
   function drawRotatePilo(t) {

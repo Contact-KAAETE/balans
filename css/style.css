@@ -254,3 +254,20 @@ canvas#game { position: fixed; inset: 0; width: 100%; height: 100%; display: blo
 .su-label { position: absolute; left: 0; right: 0; bottom: calc(14px + var(--safe-b)); text-align: center; pointer-events: none; }
 .su-title { font-size: clamp(20px, 5vh, 34px); font-weight: 900; color: #ffd34a; text-shadow: 0 0 14px rgba(255,211,74,.7), 0 2px 0 #5a3a10; }
 .su-tap { font-size: 12px; color: #f1e6d2; letter-spacing: .2em; text-transform: uppercase; margin-top: 4px; opacity: .85; }
+
+/* intro / title screen over Martin's promo video */
+.intro { position: fixed; inset: 0; z-index: 40; background: #000; overflow: hidden; }
+.intro[hidden] { display: none; }
+.intro video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.intro-shade { position: absolute; inset: 0; background: linear-gradient(100deg, rgba(0,0,0,.55), rgba(0,0,0,0) 40%), linear-gradient(to bottom, rgba(0,0,0,0) 65%, rgba(0,0,0,.55)); }
+.intro-title { position: absolute; left: calc(4vw + var(--safe-l)); top: calc(6vh + var(--safe-t)); text-align: left; pointer-events: none; animation: titleIn 1.4s cubic-bezier(.2,.9,.3,1.2) both .3s; }
+.it-main { font-size: clamp(40px, 12vh, 104px); font-weight: 900; letter-spacing: .12em; color: #ffd34a;
+  background: linear-gradient(180deg, #fff3c4 0%, #ffd34a 45%, #c8893a 100%); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 4px 0 #5a3a10) drop-shadow(0 0 22px rgba(255,200,90,.55)); }
+.it-sub { font-size: clamp(14px, 4.4vh, 30px); font-weight: 700; letter-spacing: .5em; color: #f1e6d2; text-transform: uppercase; margin-top: -0.1em; padding-left: .3em; text-shadow: 0 2px 8px rgba(0,0,0,.7); }
+@keyframes titleIn { 0% { opacity: 0; transform: translateY(-20px) scale(.9); } 100% { opacity: 1; transform: none; } }
+.intro-play { position: absolute; left: 50%; bottom: calc(7vh + var(--safe-b)); transform: translateX(-50%); padding: 0 42px; height: 54px; font-size: 18px;
+  background: #ffd34a; border-color: #ffd34a; box-shadow: 0 0 24px rgba(255,211,74,.6); animation: titleIn 1s both 1.6s; }
+.intro-play:active { transform: translateX(-50%) scale(.97); }
+.intro-sound { position: absolute; right: calc(12px + var(--safe-r)); top: calc(12px + var(--safe-t)); font: inherit; font-size: 12px; color: #f1e6d2;
+  background: rgba(0,0,0,.4); border: 1px solid rgba(255,255,255,.25); border-radius: 18px; padding: 6px 12px; cursor: pointer; }
