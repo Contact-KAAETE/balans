@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#05070d">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <title>Balans</title>
+  <meta name="claude:search" content="Balans is a minimalist physics puzzle game in a fixed side view. The player hangs a counterweight on a glowing anchor point to keep a neon core balanced on an unstable axis against a breeze, within a strict budget. Dark background, neon green-to-red stress lines on the struts, wind arrows at the screen edge. A seesaw or balance puzzle in the bridge-builder genre.">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <canvas id="game" aria-label="Speelveld"></canvas>
+
+  <header class="hud-top">
+    <div class="panel level">
+      <div class="kicker">LEVEL <span id="lvl-num">1</span></div>
+      <div class="title" id="lvl-name">Eerste balans</div>
+    </div>
+    <div class="panel budget" id="budget">
+      <div class="kicker">BUDGET</div>
+      <div class="value"><span id="budget-left">100</span><span class="of"> / <span id="budget-max">100</span></span></div>
+      <div class="bar"><div class="fill" id="budget-fill"></div></div>
+    </div>
+  </header>
+
+  <div class="status" id="status">
+    <div class="hint" id="hint">Sleep een contragewicht naar het oplichtende ankerpunt</div>
+    <div class="meter" id="meter" hidden>
+      <span class="kicker">STABILITEIT</span>
+      <div class="bar"><div class="fill" id="stab-fill"></div></div>
+      <span class="num" id="stab-num">100%</span>
+      <span class="timer" id="timer">12.0s</span>
+    </div>
+  </div>
+
+  <footer class="tray" id="tray">
+    <div class="parts" id="parts"></div>
+    <div class="actions">
+      <button class="btn ghost" id="btn-reset" type="button" aria-label="Opnieuw">↺</button>
+      <button class="btn go" id="btn-start" type="button">START</button>
+    </div>
+  </footer>
+
+  <div class="overlay" id="overlay" hidden>
+    <div class="card">
+      <div class="kicker" id="ov-kicker">LEVEL 1</div>
+      <h1 id="ov-title">Kern gestabiliseerd</h1>
+      <div class="stars" id="ov-stars"></div>
+      <p id="ov-text"></p>
+      <div class="ov-actions">
+        <button class="btn ghost" id="ov-retry" type="button">Opnieuw</button>
+        <button class="btn go" id="ov-next" type="button">Verder</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/vendor/matter.min.js"></script>
+  <script src="js/sim.js"></script>
+  <script src="js/game.js"></script>
+</body>
+</html>
