@@ -453,6 +453,17 @@
   $('btn-reset').addEventListener('click', retry);
   $('ov-retry').addEventListener('click', retry);
   $('ov-next').addEventListener('click', () => {
+    save.bonus = save.bonus || {};
+    if (S.LEVELS[levelIdx + 1] && !save.bonus[level.id]) {
+      const from = levelIdx, round = level.id;
+      $('overlay').hidden = true;
+      Archery.start({
+        round, mat, fx: FX,
+        onShot: () => { save.bonus[round] = { coins: 0, at: Date.now() }; persist(); }, // one shot only, even after a reload
+        onDone: coins => { save.bonus[round].coins = coins; save.coins += coins; persist(); updateCoins(!!coins); setLevel(from + 1); },
+      });
+      return;
+    }
     if (S.LEVELS[levelIdx + 1]) setLevel(levelIdx + 1);
     else { $('ov-text').textContent = 'Meer kamers van Pilo\'s huis komen eraan: de zolder, de kelder en de verborgen tuin. Speel levels opnieuw voor extra munten.'; $('ov-next').hidden = true; }
   });
@@ -479,12 +490,13 @@
       const tier = save.upgrades[cat.id] || 0, cur = cat.parts[tier], nxt = cat.parts[tier + 1];
       const row = document.createElement('div'); row.className = 'up';
       const dots = cat.parts.map((_, k) => `<i class="${k <= tier ? 'on' : ''}"></i>`).join('');
-      const label = nxt ? `<span class="coin"></span>${nxt.cost}` : 'MAX';
-      row.innerHTML = `<div class="nm">${cat.name} <span class="tier">${TIER_NAME[tier]}</span></div><button class="btn buy" type="button">${label}</button>
+      const label = nxt ? `<span class="coin"></span>${nxt.price}` : 'MAX';
+      const show = nxt || cur;
+      row.innerHTML = `<img class="pic" alt="" src="img/parts/${cat.id}-${show.tier}.jpg"><div class="nm">${cat.name} <span class="tier">${TIER_NAME[tier]}</span></div><button class="btn buy" type="button">${label}</button>
         <div class="ds">${cat.desc}. Nu: ${cur.name}${nxt ? ' → ' + nxt.name : ''}</div>
         <div class="dots">${dots}</div>`;
       const b = row.querySelector('.buy');
-      b.disabled = !nxt || save.coins < nxt.cost;
+      b.disabled = !nxt || save.coins < nxt.price;
       b.addEventListener('click', () => buy(cat));
       list.appendChild(row);
     }
@@ -503,8 +515,8 @@
   }
   function buy(cat) {
     const tier = save.upgrades[cat.id] || 0, nxt = cat.parts[tier + 1];
-    if (!nxt || save.coins < nxt.cost) { sfx.deny(); return; }
-    save.coins -= nxt.cost; save.upgrades[cat.id] = tier + 1; persist();
+    if (!nxt || save.coins < nxt.price) { sfx.deny(); return; }
+    save.coins -= nxt.price; save.upgrades[cat.id] = tier + 1; persist();
     mat = Pilo.materials(save.upgrades);
     [784, 988, 1319].forEach((f, k) => setTimeout(() => tone(f, 0.25, 'triangle', 0.1), k * 70));
     shopFlash = 1;

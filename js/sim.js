@@ -72,38 +72,40 @@
   // Pilo's parts: 6 categories x 4 tiers (eenvoudig, middenklasse, geavanceerd, zeer exclusief).
   // Counterweight, arm, joint and foot values come from Martin's parts JSON. Aero and core are placeholders
   // until he sends them. Pilo starts with tier 1 of everything; tiers 2-4 are bought with balance coins.
-  const P4 = (cat, rows) => rows.map(([id, name, mass, maxStress, damping, flexibility, cost], tier) => ({ id, category: cat, tier, name, mass, maxStress, damping, flexibility, cost }));
+  // Coin price per tier: Martin's cost x a steep curve, so exclusive parts are something to play for.
+  const PRICE_CURVE = [0, 1.2, 2.4, 5];
+  const P4 = (cat, rows) => rows.map(([id, name, mass, maxStress, damping, flexibility, cost], tier) => ({ id, category: cat, tier, name, mass, maxStress, damping, flexibility, cost, price: Math.round(cost * PRICE_CURVE[tier] / 5) * 5 }));
   const PART_CATS = [
     { id: 'counterweight', name: 'Contragewicht', desc: 'Vangt windvlagen op', parts: P4('counterweight', [
-      ['cw_wood_block', 'Houten contragewicht', 4.0, 35, 0.15, 0.05, 10],
+      ['cw_wood_block', 'Houten balansbol', 4.0, 35, 0.15, 0.05, 10],
       ['cw_iron_disc', 'Gietijzeren schijf', 7.5, 90, 0.35, 0.05, 25],
-      ['cw_tungsten_damper', 'Tungsten dempingsmassa', 11.0, 180, 0.72, 0.10, 55],
-      ['cw_gold_mag', '24k magnetische kern', 14.0, 320, 0.94, 0.15, 110]]) },
+      ['cw_tungsten_damper', 'Tungsten traagheidsdemper', 11.0, 180, 0.72, 0.10, 55],
+      ['cw_gold_mag', '24k gouden magneetpendel', 14.0, 320, 0.94, 0.15, 110]]) },
     { id: 'arm', name: 'Armen', desc: 'Hoeveel elke arm kan tillen', parts: P4('arm', [
-      ['arm_timber', 'Houten uitlegger', 1.4, 40, 0.20, 0.25, 8],
+      ['arm_timber', 'Houten tak-arm', 1.4, 40, 0.20, 0.25, 8],
       ['arm_brass_tele', 'Telescopische messing arm', 2.2, 110, 0.40, 0.20, 22],
       ['arm_carbon_torsion', 'Carbon torsie-arm', 1.1, 220, 0.75, 0.18, 50],
-      ['arm_platinum_laser', 'Platina adaptieve arm', 1.6, 360, 0.92, 0.12, 100]]) },
+      ['arm_platinum_laser', 'Gouden laser-arm', 1.6, 360, 0.92, 0.12, 100]]) },
     { id: 'joint', name: 'Scharnieren & veren', desc: 'Minder zwiepen', parts: P4('joint', [
       ['joint_peg_rope', 'Houten pen & touw', 0.5, 30, 0.25, 0.70, 6],
       ['joint_hydraulic', 'Hydraulische demper', 1.8, 105, 0.65, 0.45, 24],
       ['joint_mag_spring', 'Magnetische veerlagering', 1.3, 210, 0.85, 0.55, 52],
       ['joint_gyro_gem', 'Gyroscopische robijn-kardan', 1.5, 350, 0.97, 0.40, 115]]) },
     { id: 'foot', name: 'Voet', desc: 'Grip: hij mag verder kantelen', parts: P4('foot', [
-      ['foot_wood_wheel', 'Houten wielvoet', 1.8, 45, 0.15, 0.15, 10],
+      ['foot_wood_wheel', 'Houten rolvoet', 1.8, 45, 0.15, 0.15, 10],
       ['foot_rubber_spring', 'Geveerde gripvoet', 2.6, 120, 0.55, 0.35, 26],
-      ['foot_auto_level', 'Zelfnivellerende steun', 3.0, 230, 0.82, 0.30, 58],
-      ['foot_mag_ring', 'Zwevende stabilisatiering', 2.1, 380, 0.96, 0.50, 130]]) },
-    { id: 'aero', name: 'Aerodynamica', desc: 'Minder last van wind', parts: P4('aero', [
+      ['foot_auto_level', 'Zelfnivellerende pneumatische voet', 3.0, 230, 0.82, 0.30, 58],
+      ['foot_mag_ring', 'Zwevende gouden magneetring', 2.1, 380, 0.96, 0.50, 130]]) },
+    { id: 'aero', name: 'Aerodynamica & sensoren', desc: 'Minder last van wind', parts: P4('aero', [
       ['aero_wood_vane', 'Houten windvaan', 0.3, 30, 0.10, 0.50, 8],
-      ['aero_spoilers', 'Klapbare spoilers', 0.6, 90, 0.35, 0.40, 24],
-      ['aero_lamellae', 'Lamellen-schilden', 0.8, 200, 0.60, 0.35, 54],
-      ['aero_vector', 'Actieve vectordeflectoren', 0.7, 340, 0.85, 0.30, 120]]) },
-    { id: 'core', name: 'Sensoren & kern', desc: 'Sterkere gyroscoop', parts: P4('core', [
-      ['core_spirit', 'Waterpas & basisgyro', 0.6, 30, 0.10, 0.10, 8],
-      ['core_strain', 'Spanningsmeters & gyroscoop', 0.9, 100, 0.35, 0.10, 26],
-      ['core_predict', 'Voorspellende windbuffer', 1.0, 210, 0.65, 0.10, 56],
-      ['core_quantum', 'Holografische kwantumkern', 0.8, 360, 0.90, 0.10, 125]]) },
+      ['aero_spoilers', 'Messing windmeter & contra-rotor', 0.6, 90, 0.35, 0.40, 24],
+      ['aero_lamellae', 'Aero-deflectorvleugels', 0.8, 200, 0.60, 0.35, 54],
+      ['aero_vector', 'Holografische waterpas', 0.7, 340, 0.85, 0.30, 120]]) },
+    { id: 'core', name: 'Romp & hulp-gyro', desc: 'Sterkere gyroscoop', parts: P4('core', [
+      ['core_spirit', 'Pendelstaart', 0.6, 30, 0.10, 0.10, 8],
+      ['core_strain', 'Vliegwiel-gyromodule', 0.9, 100, 0.35, 0.10, 26],
+      ['core_predict', 'Vloeistof-ballastreservoir', 1.0, 210, 0.65, 0.10, 56],
+      ['core_quantum', 'Kwantumkern-stabilisator', 0.8, 360, 0.90, 0.10, 125]]) },
   ];
   const MAX_TIER = 3;
   const partOf = (cat, up) => PART_CATS.find(c => c.id === cat).parts[Math.max(0, Math.min(MAX_TIER, (up || {})[cat] || 0))];
