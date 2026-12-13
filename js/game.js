@@ -10,7 +10,7 @@
   const $ = id => document.getElementById(id);
 
   // View box in world units that must always be visible at zoom 1.
-  const VIEW = { x0: -310, x1: 310, y0: -170, y1: 235 };
+  const VIEW = { x0: -310, x1: 310, y0: -185, y1: 235 };
   const FLOOR_Y = 230;
   const DEPTH = { x: 7, y: -7 }; // 2.5D extrusion offset in world units
 
@@ -38,7 +38,7 @@
   let timeScale = 1, targetScale = 1;
 
   // Effects state
-  const fx = { shards: [], sparks: [], rings: [], flash: 0, shake: 0, overload: 0, exploded: false, failAt: 0, winAt: 0, coreGone: false };
+  const fx = { parts: [], shards: [], sparks: [], rings: [], flash: 0, shake: 0, overload: 0, exploded: false, failAt: 0, winAt: 0, coreGone: false };
 
   // ---------- helpers ----------
   const lerp = (a, b, t) => a + (b - a) * t;
@@ -131,7 +131,7 @@
     sim = S.createSim(level, placements);
     phase = 'build';
     timeScale = targetScale = 1;
-    Object.assign(fx, { shards: [], sparks: [], rings: [], flash: 0, shake: 0, overload: 0, exploded: false, failAt: 0, winAt: 0, coreGone: false, lostShown: false });
+    Object.assign(fx, { parts: [], shards: [], sparks: [], rings: [], flash: 0, shake: 0, overload: 0, exploded: false, failAt: 0, winAt: 0, coreGone: false, lostShown: false });
     $('banner').hidden = true;
     updateHud();
   }
@@ -196,13 +196,22 @@
       Body.setVelocity(b, Vector.add(b.velocity, Vector.mult(n, 9)));
       Body.setAngularVelocity(b, rand(-0.25, 0.25));
     }
-    // Shards of the core.
+    // Pilo pops apart: every part flies off on its own arc.
+    const ang = sim.core.angle - Math.PI / 6;
+    for (const name of ['head', 'prop', 'body', 'armL', 'armR', 'wheel']) {
+      const L = Pilo.LAYOUT[name], o = Vector.rotate(L, ang);
+      const out = Vector.normalise({ x: L.x || rand(-0.4, 0.4), y: L.y - 10 });
+      const sp = name === 'prop' ? 1100 : name === 'head' ? 800 : rand(380, 620);
+      fx.parts.push({ name, x: c.x + o.x, y: c.y + o.y, vx: out.x * sp + rand(-120, 120) + sim.beam.angularVelocity * 3000, vy: out.y * sp - 300,
+        rot: ang, vr: rand(-9, 9) * (name === 'prop' ? 2.5 : 1), spin: 0 });
+    }
+    // Bolts and glass.
     const n = TOUCH ? 34 : 56;
     for (let i = 0; i < n; i++) {
       const a = rand(0, Math.PI * 2), sp = rand(250, 900);
       fx.shards.push({
         x: c.x + Math.cos(a) * 10, y: c.y + Math.sin(a) * 10, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 250,
-        r: rand(0, 6.28), vr: rand(-14, 14), size: rand(5, 15), life: rand(2.2, 3.6), col: Math.random() < 0.7 ? COL.cyan : COL.white,
+        r: rand(0, 6.28), vr: rand(-14, 14), size: rand(5, 15), life: rand(2.2, 3.6), col: Math.random() < 0.5 ? '#c8893a' : Math.random() < 0.7 ? COL.cyan : COL.white,
       });
     }
     for (let i = 0; i < (TOUCH ? 60 : 120); i++) {
@@ -223,6 +232,10 @@
     for (const p of fx.shards) {
       p.vy += g * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.r += p.vr * dt; p.life -= dt;
       if (p.y > FLOOR_Y - p.size * 0.3) { p.y = FLOOR_Y - p.size * 0.3; p.vy *= -0.35; p.vx *= 0.7; p.vr *= 0.6; }
+    }
+    for (const p of fx.parts) {
+      p.vy += g * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.rot += p.vr * dt; p.spin += dt * 30;
+      if (p.y > FLOOR_Y - 14) { p.y = FLOOR_Y - 14; p.vy *= -0.45; p.vx *= 0.75; p.vr *= 0.7; }
     }
     for (const p of fx.sparks) { p.vy += g * 0.4 * dt; p.vx *= 0.985; p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt; }
     for (const r of fx.rings) { r.r += r.v * dt; r.v *= 0.96; r.life -= dt; }
@@ -250,9 +263,21 @@
       const c = W2S(p.x, p.y), s = p.size * cam.s;
       ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(p.r);
       ctx.globalAlpha = Math.min(1, p.life);
+      if (p.col === '#c8893a') {
+        ctx.beginPath(); ctx.arc(0, 0, s * 0.45, 0, Math.PI * 2); ctx.fillStyle = '#c8893a'; ctx.fill();
+        ctx.strokeStyle = '#7a4b1c'; ctx.lineWidth = 1.5; ctx.stroke();
+        ctx.beginPath(); ctx.arc(0, 0, s * 0.15, 0, Math.PI * 2); ctx.fillStyle = '#1a1410'; ctx.fill();
+        ctx.restore(); continue;
+      }
       ctx.beginPath(); ctx.moveTo(-s, -s * 0.4); ctx.lineTo(s * 0.8, -s * 0.6); ctx.lineTo(s * 0.1, s * 0.8); ctx.closePath();
       ctx.fillStyle = 'rgba(62,240,255,0.18)'; ctx.fill();
       ctx.shadowColor = p.col; ctx.shadowBlur = FX * 8; ctx.strokeStyle = p.col; ctx.lineWidth = 1.5; ctx.stroke();
+      ctx.restore();
+    }
+    for (const p of fx.parts) {
+      const c = W2S(p.x, p.y);
+      ctx.save(); ctx.translate(c.x, c.y); ctx.scale(cam.s, cam.s); ctx.rotate(p.rot);
+      Pilo.part(ctx, p.name, 0, 0, 0, { mood: 'dizzy', propAngle: p.spin, time: clock, fx: FX, stress: 1, coreColor: COL.red });
       ctx.restore();
     }
     if (fx.winAt && clock - fx.winAt < 2.4) {
@@ -289,7 +314,7 @@
     return { stars, green, left };
   }
   function failReason() {
-    if (!placements.length) return 'Zonder tegenwicht trekken de kern en de wind de balk naar rechts.';
+    if (!placements.length) return 'Zonder tegenwicht trekken Pilo en de wind de balk naar rechts.';
     if (sim.beam.angle > 0) return 'Te licht: de rechterkant zakt nog door. Probeer een zwaarder contragewicht.';
     return 'Te zwaar: de linkerkant slaat door. Probeer een lichter contragewicht.';
   }
@@ -306,12 +331,12 @@
     try { done = localStorage.getItem('balans.tut1') === '1'; } catch (_) {}
     let i = done ? 4 : 0;
     const steps = [
-      { t: 'Dit is de Kern', s: 'Hij rust op een wiebelige as. Jouw taak: houd hem in balans.', wait: 'tap', hl: 'core', cam: () => focus(level.core.x, level.core.y + 20, 1.7) },
+      { t: 'Dit is Pilo', s: 'Pilo staat op een wiebelige balk. Houd hem in balans! Het waterpasje op zijn hoofd laat zien hoe scheef hij staat.', wait: 'tap', hl: 'core', cam: () => focus(level.core.x, level.core.y - 10, 1.6) },
       { t: 'Wind van rechts', s: 'De pijlen aan de rand tonen waar de wind vandaan komt en hoe hard hij waait.', wait: 'tap', hl: 'wind', cam: () => focus(120, 0, 1.15) },
       { t: 'Wat als je niets doet?', s: 'Druk op START en kijk goed.', wait: 'started', hl: 'start', cam: focusDefault },
-      { t: 'BOEM.', s: 'De kern staat rechts van de as en de wind drukt rechts omlaag. Je hebt tegenwicht nodig.', wait: 'tap', hl: null, cam: null },
+      { t: 'OEPS, PILO!', s: 'Pilo staat rechts van de as en de wind drukt rechts omlaag. Hij heeft tegenwicht nodig.', wait: 'tap', hl: null, cam: null },
       { t: 'Hang een contragewicht', s: 'Sleep een gewicht naar het oplichtende ankerpunt. Elk onderdeel kost budget, en te zwaar gaat ook mis.', wait: 'placed', hl: 'slot', cam: focusDefault },
-      { t: 'Groen is veilig, rood is kritiek', s: 'Houd de kern 12 seconden overeind. Druk op START.', wait: 'started', hl: 'start', cam: null },
+      { t: 'Groen is veilig, rood is kritiek', s: 'Houd Pilo 12 seconden overeind. Druk op START.', wait: 'started', hl: 'start', cam: null },
       { t: '', s: '', wait: 'end', hl: null, cam: null },
     ];
     function show() {
@@ -576,34 +601,32 @@
   function drawCore(t) {
     if (fx.coreGone) return;
     const core = sim.core;
-    // Overload: swelling, red flicker.
     const over = fx.failAt ? Math.min(1, (clock - fx.failAt) / 0.75) : 0;
-    const won = fx.winAt ? Math.min(1, (clock - fx.winAt) / 0.6) : 0;
-    const grow = 1 + over * 0.35 + (over ? Math.sin(clock * 50) * 0.04 * over : 0);
+    const won = !!fx.winAt;
+    const st = beamStress();
+    const mood = won ? 'happy' : over > 0 || st > 0.7 ? 'panic' : st > 0.35 ? 'worried' : 'calm';
+    const ang = core.angle - Math.PI / 6;
     const cpos = W2S(core.position.x, core.position.y);
-    const verts = core.vertices.map(v => {
-      const p = W2S(v.x, v.y);
-      return { x: cpos.x + (p.x - cpos.x) * grow, y: cpos.y + (p.y - cpos.y) * grow };
+    const glowCol = over > 0 ? (Math.sin(clock * 60) > 0 ? COL.red : COL.white) : won ? COL.green : COL.cyan;
+    // soft halo from the gyro core
+    const hr = (70 + over * 60) * cam.s;
+    const halo = ctx.createRadialGradient(cpos.x, cpos.y - 14 * cam.s, 0, cpos.x, cpos.y - 14 * cam.s, hr);
+    const hc = hexToRgb(glowCol);
+    halo.addColorStop(0, `rgba(${hc[0]},${hc[1]},${hc[2]},${0.22 + over * 0.35})`); halo.addColorStop(1, `rgba(${hc[0]},${hc[1]},${hc[2]},0)`);
+    ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(cpos.x, cpos.y - 14 * cam.s, hr, 0, Math.PI * 2); ctx.fill();
+    const jit = over > 0 ? rand(-2, 2) * over : 0;
+    const wind = phase === 'run' ? Math.max(0, sim.windForce / (level.wind.base * (1 + level.wind.gust))) : 0.3;
+    const tiltN = (sim.beam.angle / DEG) / level.failAngle;
+    ctx.save();
+    ctx.translate(cpos.x + jit * cam.s, cpos.y); ctx.scale(cam.s, cam.s); ctx.rotate(ang);
+    Pilo.draw(ctx, {
+      mood, time: t, fx: FX, stress: st, coreColor: glowCol,
+      bubble: -tiltN, look: mood === 'panic' ? Math.sign(tiltN) : 1,
+      armSwing: Math.max(-1.2, Math.min(1.2, -tiltN * 2.2)) + Math.sin(t * 1.7) * 0.08,
+      propAngle: t * (5 + wind * 18 + over * 60),
+      bob: won ? -Math.abs(Math.sin(t * 8)) * 6 : Math.sin(t * 2) * 1.2,
     });
-    const r = level.core.r * cam.s * grow;
-    const tint = over > 0 ? `rgba(255,${(51 + 200 * (1 - over)) | 0},85,` : won ? 'rgba(57,255,136,' : 'rgba(62,240,255,';
-    const main = over > 0 ? (Math.sin(clock * 60) > 0 ? COL.red : COL.white) : won ? COL.green : COL.cyan;
-    const halo = ctx.createRadialGradient(cpos.x, cpos.y, 0, cpos.x, cpos.y, r * (2.6 + over * 1.5));
-    halo.addColorStop(0, tint + (0.3 + over * 0.4) + ')'); halo.addColorStop(1, tint + '0)');
-    ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(cpos.x, cpos.y, r * (2.6 + over * 1.5), 0, Math.PI * 2); ctx.fill();
-    prism(verts, tint + '0.28)', tint + '0.35)', tint + '0.45)', main, 2.5);
-    ctx.strokeStyle = 'rgba(220,250,255,0.5)'; ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (let i = 0; i < verts.length; i++) {
-      const v = verts[i], w = verts[(i + 2) % verts.length];
-      ctx.moveTo(v.x, v.y); ctx.lineTo(w.x, w.y);
-    }
-    ctx.stroke();
-    drawCrystal(cpos.x, cpos.y, r * 0.78, t * (0.6 + over * 6), main);
-    const pulse = 0.6 + 0.4 * Math.sin(t * (2.4 + over * 30));
-    const inner = ctx.createRadialGradient(cpos.x, cpos.y, 0, cpos.x, cpos.y, r * 0.7);
-    inner.addColorStop(0, `rgba(255,255,255,${0.9 * pulse})`); inner.addColorStop(1, tint + '0)');
-    ctx.fillStyle = inner; ctx.beginPath(); ctx.arc(cpos.x, cpos.y, r * 0.7, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
   }
 
   // Rotating icosahedron wireframe, projected in 3D: the living heart of the core.
@@ -752,7 +775,7 @@
     const p = 0.5 + 0.5 * Math.sin(t * 3);
     ctx.save(); ctx.setLineDash([6, 6]); ctx.lineDashOffset = -t * 20;
     ctx.strokeStyle = `rgba(62,240,255,${0.4 + 0.5 * p})`; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(c.x, c.y, (level.core.r * 1.8 + p * 6) * cam.s, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(c.x, c.y - 34 * cam.s, (88 + p * 6) * cam.s, 0, Math.PI * 2); ctx.stroke();
     ctx.restore();
   }
 
@@ -811,7 +834,7 @@
   function startOutro() {
     outro.on = true; outro.t = 0;
     // Our rig is placed at the left hook of the left sub-bar: shift world view so the pivot sits there.
-    focus(1300, -250, 0.21);
+    focus(1250, -250, Math.min(0.21, (cam.w - 24) / (2900 * cam.base)));
     $('meter').hidden = true;
   }
   function drawMobile() {
@@ -888,9 +911,9 @@
     const card = $('overlay').querySelector('.card');
     card.className = 'card win';
     $('ov-kicker').textContent = 'LEVEL ' + level.id + ' VOLTOOID';
-    $('ov-title').textContent = 'Kern gestabiliseerd';
+    $('ov-title').textContent = 'Pilo staat in balans';
     $('ov-stars').innerHTML = [0, 1, 2].map(i => `<span class="${i < stars ? '' : 'off'}">★</span>`).join('');
-    $('ov-text').textContent = `${Math.round(green * 100)}% van de tijd in balans, ${left} budget over. Elke kern die je redt, krijgt een plek in het grote mobiel.`;
+    $('ov-text').textContent = `${Math.round(green * 100)}% van de tijd in balans, ${left} budget over. Elke plek waar Pilo overeind blijft, krijgt een plaats in het grote mobiel.`;
     $('ov-next').hidden = false;
     setTimeout(() => { $('overlay').hidden = false; }, 2600);
     startOutro();
@@ -912,7 +935,6 @@
     drawCoreHighlight(t);
     if (!fx.exploded) drawAnchor(0, 0, 8, COL.cyan, t, false);
     drawSlots(t);
-    drawTiltGauge();
     drawFx();
     if (!outro.on) drawWindEdge(strength, t);
     drawDragGhost();
@@ -946,7 +968,7 @@
       fx.lostShown = true;
       const first = tut.step === 2;
       tut.event('lost');
-      if (!first) showBanner('KERN VERLOREN', failReason(), 'Tik om opnieuw');
+      if (!first) showBanner('PILO VALT OM!', failReason(), 'Tik om Pilo weer op te bouwen');
     }
     if (outro.on) outro.t += dt;
     updateFx(dt);
