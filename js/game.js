@@ -517,12 +517,24 @@
     const tier = save.upgrades[cat.id] || 0, nxt = cat.parts[tier + 1];
     if (!nxt || save.coins < nxt.price) { sfx.deny(); return; }
     save.coins -= nxt.price; save.upgrades[cat.id] = tier + 1; persist();
+    const before = mat.stage;
     mat = Pilo.materials(save.upgrades);
+    if (mat.stage > before) playStageUp(mat);
     [784, 988, 1319].forEach((f, k) => setTimeout(() => tone(f, 0.25, 'triangle', 0.1), k * 70));
     shopFlash = 1;
     if (phase === 'build') rebuild();
     updateCoins(true); renderShop();
   }
+  // New look stage reached: Martin's upgrade video, tap to skip.
+  function playStageUp(m) {
+    const box = $('stageup'), v = $('upgrade-video');
+    $('su-title').textContent = `Stage ${m.stage}: ${m.name}!`;
+    box.hidden = false; v.currentTime = 0; v.muted = false;
+    const p = v.play();
+    if (p && p.catch) p.catch(() => { v.muted = true; v.play().catch(() => { box.hidden = true; }); });
+    v.onended = () => { box.hidden = true; };
+  }
+  $('stageup').addEventListener('pointerdown', e => { e.stopPropagation(); const v = $('upgrade-video'); v.pause(); $('stageup').hidden = true; });
   let shopFlash = 0;
   function drawShopPilo(t, dt) {
     if (!shop.open) return;

@@ -39,6 +39,7 @@
       cy: 1.5, mat: opts.mat, fx: opts.fx || 1, sparks: [],
     };
     $('bonus').hidden = false;
+    const v = $('chest-video'); if (v) { v.preload = 'auto'; try { v.load(); } catch (_) {} }
     $('bn2-title').textContent = 'Bonusronde ' + opts.round;
     $('bn2-text').textContent = 'Eén pijl. Trek terug en laat los. Let op de wind!';
     $('bn2-done').hidden = true;
@@ -114,7 +115,7 @@
       $('bn2-title').textContent = ring ? ring.name : 'Mis!';
       $('bn2-text').innerHTML = ring ? `<span class="coin"></span>+${coins} balansmunten` : 'Geen munten deze keer. De volgende bonusronde komt na het volgende level.';
       $('bn2-done').hidden = false;
-    }, bull ? 3200 : 700);
+    }, bull ? 6000 : 700);
     st.coins = coins;
   }
 
@@ -128,16 +129,18 @@
     if (!v) return;
     v.currentTime = 0;
     const p = v.play();
+    v.muted = false;
     const useVideo = () => { if (st && st.chest) { st.chest.video = true; v.hidden = false; } };
-    if (p && p.then) p.then(useVideo).catch(() => { v.hidden = true; });
-    v.onended = () => { v.hidden = true; if (st && st.chest) st.chest.video = false; };
+    // Some phones refuse sound when the play call is not right after a tap: then play it muted.
+    if (p && p.then) p.then(useVideo).catch(() => { v.muted = true; v.play().then(useVideo).catch(() => { v.hidden = true; }); });
+    v.onended = null; // keep the last frame (chest full of coins) on screen
   }
   // Coin counter on top of the video (or the drawn chest): counts up to the round's amount.
   let countTimer = 0;
   function countUp(total) {
     const el = $('chest-count'), num = $('chest-num');
     clearInterval(countTimer); num.textContent = '0'; el.hidden = false;
-    const t0 = performance.now() + 900, dur = 1800;
+    const t0 = performance.now() + 2800, dur = 2400; // the coins burst out of the chest about 3 s into the video
     countTimer = setInterval(() => {
       const f = Math.max(0, Math.min(1, (performance.now() - t0) / dur));
       const v = Math.round(total * (1 - Math.pow(1 - f, 3)));

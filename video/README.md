@@ -1,7 +1,6 @@
-# Schatkist-video (bij roos in de bonusronde)
+# Video's van Martin
 
-Zet hier `chest.mp4`. Het spel speelt hem af als je de roos raakt; zonder bestand toont het een getekende kist.
+- `chest.mp4`: schatkist, speelt bij de roos in de bonusronde. De muntenteller komt er in het spel bovenop.
+- `upgrade.mp4`: speelt als Pilo een nieuwe stage bereikt na een upgrade. Tikken slaat hem over.
 
-- Formaat: MP4 (H.264 video, AAC audio), 1920x1080 liggend (16:9). Wordt beeldvullend bijgesneden, dus houd de kist in het midden.
-- Lengte: 4 tot 6 seconden.
-- Grootte: liefst onder 4 MB (snel op mobiel), maximaal 10 MB.
+Nieuwe versie aanleveren: MP4 (H.264 + AAC), liggend 16:9, liefst onder 4 MB. Houd de bovenste strook vrij in de kistvideo.
