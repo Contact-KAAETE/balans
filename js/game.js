@@ -9,7 +9,7 @@
   const $ = id => document.getElementById(id);
 
   // View box (world units) that must be visible at zoom 1. Post top (Pilo's foot) is at (0,0).
-  const VIEW = { x0: -235, x1: 235, y0: -185, y1: 168 };
+  const VIEW = { x0: -205, x1: 205, y0: -158, y1: 164 }; // tight frame: Pilo is the star on a phone
   const FLOOR_Y = 152;
   const FOOT_TO_ORIGIN = 37; // Pilo's drawing origin sits this far above his wheel contact
 
@@ -130,7 +130,7 @@
     const trayH = $('tray').getBoundingClientRect().height;
     document.documentElement.style.setProperty('--tray-h', trayH + 'px');
     document.documentElement.style.setProperty('--hud-h', (top - 6) + 'px');
-    const bottom = h - trayH - 40;
+    const bottom = h - trayH - 30;
     const availW = w - 16, availH = Math.max(120, bottom - top);
     const base = Math.min(availW / (VIEW.x1 - VIEW.x0), availH / (VIEW.y1 - VIEW.y0));
     Object.assign(cam, { base, dpr, w, h, top, cx: w / 2, cy: top + availH / 2 });
@@ -142,7 +142,7 @@
     cam.oy = cam.cy - view.fy * cam.s + sy;
   }
   function focus(x, y, z) { view.tfx = x; view.tfy = y; view.tzoom = z; }
-  const focusDefault = () => focus(0, (VIEW.y0 + VIEW.y1) / 2, 1);
+  const focusDefault = () => focus(0, -34, 1.22); // close on Pilo; the room fills the rest
   function updateCamera(dt) {
     const k = 1 - Math.pow(0.02, dt);
     view.fx = lerp(view.fx, view.tfx, k); view.fy = lerp(view.fy, view.tfy, k);
@@ -406,7 +406,7 @@
     for (const it of level.items) {
       const el = document.createElement('div');
       el.className = 'part'; el.dataset.part = it.id;
-      el.innerHTML = `<span class="badge"></span><canvas width="80" height="80"></canvas><span class="nm">${T('item.' + it.id)}</span><span class="cost">${it.mass.toFixed(1).replace('.', ',')} kg · ${it.cost}</span>`;
+      el.innerHTML = `<span class="badge"></span><canvas width="80" height="80"></canvas><span class="nm">${T('item.' + it.id).replace(/\s*\(.*\)$/, '')}</span><span class="cost">${it.mass.toFixed(1).replace('.', ',')} kg · ${it.cost}</span>`;
       const c = el.querySelector('canvas').getContext('2d');
       c.translate(40, 14); c.scale(1.7, 1.7); Pilo.item(c, it.id);
       el.addEventListener('pointerdown', e => {
@@ -723,7 +723,7 @@
     // Soft shade behind Pilo so he reads well against a busy room.
     const pc = W2S(0, -60), r = 230 * cam.s;
     const g = ctx.createRadialGradient(pc.x, pc.y, 0, pc.x, pc.y, r);
-    g.addColorStop(0, 'rgba(15,9,4,0.42)'); g.addColorStop(1, 'rgba(15,9,4,0)');
+    g.addColorStop(0, 'rgba(15,9,4,0.58)'); g.addColorStop(0.55, 'rgba(15,9,4,0.3)'); g.addColorStop(1, 'rgba(15,9,4,0)');
     ctx.fillStyle = g; ctx.fillRect(pc.x - r, pc.y - r, 2 * r, 2 * r);
     return true;
   }

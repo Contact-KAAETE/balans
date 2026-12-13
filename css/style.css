@@ -23,7 +23,7 @@ html, body {
 }
 canvas#game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
 
-.kicker { font-size: 10px; letter-spacing: 0.22em; color: var(--dim); }
+.kicker { font-size: 10px; letter-spacing: 0.12em; color: var(--dim); }
 .panel {
   background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
   padding: 8px 12px; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
@@ -75,12 +75,12 @@ canvas#game { position: fixed; inset: 0; width: 100%; height: 100%; display: blo
 .part .cost { font-size: 11px; color: var(--cyan); font-weight: 600; pointer-events: none; }
 .part.sel { border-color: var(--cyan); box-shadow: 0 0 12px rgba(62,240,255,.45); transform: translateY(-3px); }
 .part.used { border-color: var(--magenta); }
-.part.cant { opacity: .35; }
+.part.cant { opacity: .6; filter: saturate(.6); }
 .part .badge { position: absolute; top: 4px; right: 6px; font-size: 10px; color: var(--magenta); }
 
 .actions { display: flex; gap: 8px; flex: none; }
 .btn {
-  font: inherit; font-weight: 700; letter-spacing: .16em; border-radius: 10px; padding: 0 18px; height: 48px;
+  font: inherit; font-weight: 700; letter-spacing: .06em; white-space: nowrap; border-radius: 10px; padding: 0 18px; height: 48px;
   border: 1px solid var(--cyan); color: var(--bg); background: var(--cyan); cursor: pointer;
   box-shadow: 0 0 16px rgba(62,240,255,.45);
 }
@@ -132,10 +132,10 @@ canvas#game { position: fixed; inset: 0; width: 100%; height: 100%; display: blo
 }
 .coach[hidden], .banner[hidden] { display: none; }
 @keyframes coachIn { from { opacity: 0; transform: translate(-50%, -8px); } }
-.coach-title { font-size: 18px; font-weight: 800; letter-spacing: .08em; color: var(--cyan); text-shadow: 0 0 12px rgba(62,240,255,.6); }
+.coach-title { font-size: 18px; font-weight: 800; letter-spacing: .03em; color: var(--cyan); text-shadow: 0 0 12px rgba(62,240,255,.6); }
 .coach-text { font-size: 14px; line-height: 1.45; color: var(--ink); margin-top: 4px; letter-spacing: .02em; }
 .coach-row { display: flex; justify-content: center; gap: 14px; margin-top: 8px; align-items: center; }
-.coach-tap { font-size: 11px; color: var(--dim); letter-spacing: .14em; text-transform: uppercase; animation: blink 1.4s infinite; }
+.coach-tap { font-size: 11px; color: var(--dim); letter-spacing: .06em; text-transform: uppercase; animation: blink 1.4s infinite; }
 .coach-tap[hidden], .coach-skip[hidden] { display: none; }
 .coach-skip { font: inherit; font-size: 11px; color: var(--dim); background: none; border: 0; text-decoration: underline; cursor: pointer; padding: 6px; }
 @keyframes blink { 50% { opacity: .35; } }
@@ -146,12 +146,14 @@ canvas#game { position: fixed; inset: 0; width: 100%; height: 100%; display: blo
   text-align: center; padding: 20px; background: radial-gradient(ellipse at center, rgba(40,0,10,.55), rgba(3,5,10,.25) 70%);
   animation: coachIn .3s ease-out; cursor: pointer;
 }
-.bn-title { font-size: clamp(28px, 7vw, 52px); font-weight: 900; letter-spacing: .14em; color: var(--red); text-shadow: 0 0 24px rgba(255,51,85,.8); }
+.bn-title { font-size: clamp(28px, 7vw, 52px); font-weight: 900; letter-spacing: .06em; color: var(--red); text-shadow: 0 0 24px rgba(255,51,85,.8); }
 .bn-text { max-width: 420px; color: var(--ink); font-size: 15px; line-height: 1.5; margin-top: 8px; }
-.bn-tap { margin-top: 18px; font-size: 12px; letter-spacing: .2em; color: var(--cyan); text-transform: uppercase; animation: blink 1.4s infinite; }
+.bn-tap { margin-top: 18px; font-size: 12px; letter-spacing: .08em; color: var(--cyan); text-transform: uppercase; animation: blink 1.4s infinite; }
 
 @media (max-height: 520px) and (orientation: landscape) {
-  .coach { top: auto; bottom: calc(var(--tray-h, 90px) + 8px); width: min(60vw, 520px); padding: 8px 14px; }
+  /* beside Pilo instead of over him: bottom-left, above the tray */
+  .coach { top: auto; bottom: calc(var(--tray-h, 90px) + 8px); left: calc(10px + var(--safe-l)); transform: none; width: min(34vw, 330px); padding: 8px 12px; text-align: left; animation: none; }
+  .coach-row { justify-content: flex-start; flex-wrap: wrap; gap: 4px 12px; }
   .coach-title { font-size: 15px; }
   .coach-text { font-size: 13px; }
 }
@@ -164,10 +166,10 @@ canvas#game { position: fixed; inset: 0; width: 100%; height: 100%; display: blo
 .balbar i.on { opacity: 1; box-shadow: 0 0 6px var(--c); }
 .balance .num, .balance .timer { font-size: 12px; font-variant-numeric: tabular-nums; min-width: 38px; }
 .balance .timer { color: var(--dim); }
-.part canvas { width: 40px; height: 40px; }
+.part canvas { width: 34px; height: 34px; }
 .part .nm { font-size: 10px; }
 .part .cost { font-size: 10px; }
-.part { width: 96px; }
+.part { width: auto; min-width: 92px; height: auto; min-height: 76px; padding: 6px 8px; }
 .part .badge { font-weight: 800; color: var(--cyan); }
 .tray { background: linear-gradient(to top, rgba(28,18,10,.96), rgba(28,18,10,.7)); }
 .coach { background: rgba(30,20,12,.88); }
@@ -199,7 +201,7 @@ canvas#game { position: fixed; inset: 0; width: 100%; height: 100%; display: blo
 .shop-sub { margin: 14px 0 6px; }
 .shop-levels { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
 .lv { font: inherit; text-align: left; flex: 1 1 140px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: rgba(255,255,255,.03); color: var(--ink); cursor: pointer; }
-.lv .k { font-size: 10px; color: var(--dim); letter-spacing: .18em; }
+.lv .k { font-size: 10px; color: var(--dim); letter-spacing: .1em; }
 .lv .n { font-weight: 700; font-size: 13px; }
 .lv .st { color: var(--yellow); font-size: 13px; letter-spacing: .15em; }
 .lv.cur { border-color: var(--cyan); }
@@ -253,7 +255,7 @@ canvas#game { position: fixed; inset: 0; width: 100%; height: 100%; display: blo
 .stageup video { width: 100%; height: 100%; object-fit: cover; }
 .su-label { position: absolute; left: 0; right: 0; bottom: calc(14px + var(--safe-b)); text-align: center; pointer-events: none; }
 .su-title { font-size: clamp(20px, 5vh, 34px); font-weight: 900; color: #ffd34a; text-shadow: 0 0 14px rgba(255,211,74,.7), 0 2px 0 #5a3a10; }
-.su-tap { font-size: 12px; color: #f1e6d2; letter-spacing: .2em; text-transform: uppercase; margin-top: 4px; opacity: .85; }
+.su-tap { font-size: 12px; color: #f1e6d2; letter-spacing: .08em; text-transform: uppercase; margin-top: 4px; opacity: .85; }
 
 /* intro / title screen over Martin's promo video */
 .intro { position: fixed; inset: 0; z-index: 40; background: #000; overflow: hidden; }
@@ -281,3 +283,5 @@ canvas#game { position: fixed; inset: 0; width: 100%; height: 100%; display: blo
 .langs { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin: 8px 0 4px; }
 .chip { font: inherit; font-size: 14px; padding: 8px 14px; border-radius: 999px; border: 1px solid rgba(255,220,150,.3); background: rgba(255,255,255,.04); color: var(--ink); cursor: pointer; }
 .chip.on { background: linear-gradient(#f3c66a, #d99a3a); color: #2a1a08; border-color: transparent; font-weight: 700; }
+
+.part .nm, .part .cost { line-height: 1.2; white-space: nowrap; }
