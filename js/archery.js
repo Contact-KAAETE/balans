@@ -16,11 +16,11 @@
   ];
   // Rings from the centre out, as a share of the radius, and their coins.
   const RINGS = [
-    { r: 0.2, share: 1, name: 'ROOS!', col: '#ffd34a' },
-    { r: 0.4, share: 0.35, name: 'Binnenring', col: '#e0533f' },
-    { r: 0.6, share: 0.15, name: 'Middenring', col: '#3f8fa8' },
-    { r: 0.8, share: 0.06, name: 'Buitenring', col: '#2b2b2b' },
-    { r: 1.0, coins: 2, name: 'De rand', col: '#f1e6d2' },
+    { r: 0.2, share: 1, key: 'ring.0', col: '#ffd34a' },
+    { r: 0.4, share: 0.35, key: 'ring.1', col: '#e0533f' },
+    { r: 0.6, share: 0.15, key: 'ring.2', col: '#3f8fa8' },
+    { r: 0.8, share: 0.06, key: 'ring.3', col: '#2b2b2b' },
+    { r: 1.0, coins: 2, key: 'ring.4', col: '#f1e6d2' },
   ];
   // The bullseye chest per round: always enough for one 'geavanceerd' part (120-140), never an exclusive one (500+).
   const CHEST = [150, 200, 260, 330, 400, 480];
@@ -41,8 +41,8 @@
     };
     $('bonus').hidden = false;
     const v = $('chest-video'); if (v) { v.preload = 'auto'; try { v.load(); } catch (_) {} }
-    $('bn2-title').textContent = 'Bonusronde ' + opts.round;
-    $('bn2-text').textContent = 'Eén pijl. Trek terug en laat los. Let op de wind!';
+    $('bn2-title').textContent = T('bow.title', { n: opts.round });
+    $('bn2-text').textContent = T('bow.text');
     $('bn2-done').hidden = true;
     resize();
     cancelAnimationFrame(raf); last = performance.now(); raf = requestAnimationFrame(frame);
@@ -113,8 +113,8 @@
     const bull = ring === RINGS[0];
     if (bull) setTimeout(openChest, 600);
     setTimeout(() => {
-      $('bn2-title').textContent = ring ? ring.name : 'Mis!';
-      $('bn2-text').innerHTML = ring ? `<span class="coin"></span>+${coins} balansmunten` : 'Geen munten deze keer. De volgende bonusronde komt na het volgende level.';
+      $('bn2-title').textContent = ring ? T(ring.key) : T('bow.miss');
+      $('bn2-text').innerHTML = ring ? `<span class="coin"></span>${T('bow.coins', { n: coins })}` : T('bow.misstext');
       $('bn2-done').hidden = false;
     }, bull ? 6000 : 700);
     st.coins = coins;
@@ -191,7 +191,7 @@
     }
     ch.coins = ch.coins.filter(p => p.life > 0 && p.y < H + 20);
     c.fillStyle = '#ffd34a'; c.font = `900 ${Math.min(48, W / 12)}px system-ui`; c.textAlign = 'center'; c.shadowColor = '#ffd34a'; c.shadowBlur = 20;
-    c.globalAlpha = open; c.fillText('ROOS! SCHATKIST!', cx, H * 0.3);
+    c.globalAlpha = open; c.fillText(T('bow.chest'), cx, H * 0.3);
     c.restore();
   }
 
@@ -291,7 +291,7 @@
     const w = wind(st.t), s = Math.min(1, Math.abs(w) / 4.5);
     const x = W / 2, y = 30;
     c.save(); c.fillStyle = '#f1e6d2'; c.font = '600 10px system-ui'; c.textAlign = 'center';
-    c.fillText(w > 0 ? 'MEEWIND' : 'TEGENWIND', x, y);
+    c.fillText(T(w > 0 ? 'bow.tail' : 'bow.head'), x, y);
     c.strokeStyle = '#3ef0ff'; c.shadowColor = '#3ef0ff'; c.shadowBlur = 10; c.lineWidth = 3; c.lineCap = 'round';
     const len = 20 + 60 * s;
     c.beginPath(); c.moveTo(x - len, y + 14); c.lineTo(x + len, y + 14); c.stroke();
@@ -309,7 +309,7 @@
     c.save();
     c.fillStyle = 'rgba(30,20,12,.85)'; c.strokeStyle = 'rgba(214,160,90,.4)'; c.lineWidth = 1;
     c.beginPath(); c.roundRect ? c.roundRect(cx - size / 2 - 8, cy - size / 2 - 22, size + 16, size + 30, 10) : c.rect(cx - size / 2 - 8, cy - size / 2 - 22, size + 16, size + 30); c.fill(); c.stroke();
-    c.fillStyle = '#b9a68a'; c.font = '600 9px system-ui'; c.textAlign = 'center'; c.fillText('SCHIJF', cx, cy - size / 2 - 8);
+    c.fillStyle = '#b9a68a'; c.font = '600 9px system-ui'; c.textAlign = 'center'; c.fillText(T('bow.target'), cx, cy - size / 2 - 8);
     const sc = size / 2 / (R.radius * 1.25);
     for (let i = RINGS.length - 1; i >= 0; i--) { c.fillStyle = RINGS[i].col; c.beginPath(); c.arc(cx, cy, RINGS[i].r * R.radius * sc, 0, Math.PI * 2); c.fill(); }
     if (st.hit && st.hit.dy !== null) {

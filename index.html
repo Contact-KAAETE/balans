@@ -13,27 +13,28 @@
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
-  <canvas id="game" aria-label="Speelveld"></canvas>
+  <canvas id="game" data-i18n-aria="hud.field" aria-label="Speelveld"></canvas>
 
   <header class="hud-top">
     <div class="panel level">
-      <div class="kicker">LEVEL <span id="lvl-num">1</span></div>
+      <div class="kicker"><span data-i18n="hud.level">LEVEL</span> <span id="lvl-num">1</span></div>
       <div class="title" id="lvl-name">De werkplaats</div>
     </div>
-    <button class="panel coins" id="btn-coins" type="button" aria-label="Upgrades">
-      <div class="kicker">MUNTEN</div>
+    <button class="panel coins" id="btn-coins" type="button" data-i18n-aria="shop.title" aria-label="Upgrades">
+      <div class="kicker" data-i18n="hud.coins">MUNTEN</div>
       <div class="value"><span class="coin"></span><span id="coins">0</span></div>
     </button>
     <div class="panel budget" id="budget">
-      <div class="kicker">BUDGET</div>
+      <div class="kicker" data-i18n="hud.budget">BUDGET</div>
       <div class="value"><span id="budget-left">100</span><span class="of"> / <span id="budget-max">100</span></span></div>
       <div class="bar"><div class="fill" id="budget-fill"></div></div>
     </div>
+    <button class="panel gear" id="btn-opt" type="button" data-i18n-aria="start.options" aria-label="Opties">⚙</button>
   </header>
 
   <div class="status" id="status">
     <div class="balance">
-      <span class="kicker">BALANS</span>
+      <span class="kicker" data-i18n="hud.balance">BALANS</span>
       <div class="balbar" id="balbar"></div>
       <span class="num" id="balnum"></span>
       <span class="timer" id="timer">15s</span>
@@ -43,8 +44,8 @@
   <footer class="tray" id="tray">
     <div class="parts" id="parts"></div>
     <div class="actions">
-      <button class="btn ghost" id="btn-reset" type="button" aria-label="Opnieuw">↺</button>
-      <button class="btn go" id="btn-start" type="button">START</button>
+      <button class="btn ghost" id="btn-reset" type="button" data-i18n-aria="hud.reset" aria-label="Opnieuw">↺</button>
+      <button class="btn go" id="btn-start" type="button" data-i18n="hud.start">START</button>
     </div>
   </footer>
 
@@ -52,8 +53,8 @@
     <div class="coach-title" id="coach-title"></div>
     <div class="coach-text" id="coach-text"></div>
     <div class="coach-row">
-      <span class="coach-tap" id="coach-tap">Tik om verder te gaan</span>
-      <button class="coach-skip" id="coach-skip" type="button">Uitleg overslaan</button>
+      <span class="coach-tap" id="coach-tap" data-i18n="coach.tap">Tik om verder te gaan</span>
+      <button class="coach-skip" id="coach-skip" type="button" data-i18n="coach.skip">Uitleg overslaan</button>
     </div>
   </div>
 
@@ -70,8 +71,8 @@
       <div class="stars" id="ov-stars"></div>
       <p id="ov-text"></p>
       <div class="ov-actions">
-        <button class="btn ghost" id="ov-retry" type="button">Opnieuw</button>
-        <button class="btn ghost" id="ov-shop" type="button">Upgraden</button>
+        <button class="btn ghost" id="ov-retry" type="button" data-i18n="win.again">Opnieuw</button>
+        <button class="btn ghost" id="ov-shop" type="button" data-i18n="win.upgrade">Upgraden</button>
         <button class="btn go" id="ov-next" type="button">Verder</button>
       </div>
     </div>
@@ -81,8 +82,8 @@
     <div class="card shop">
       <div class="shop-head">
         <div>
-          <div class="kicker">PILO'S WERKBANK</div>
-          <h1>Upgrades</h1>
+          <div class="kicker" data-i18n="shop.kicker">PILO'S WERKBANK</div>
+          <h1 data-i18n="shop.title">Upgrades</h1>
         </div>
         <div class="shop-coins"><span class="coin"></span><span id="shop-coins">0</span></div>
       </div>
@@ -93,10 +94,24 @@
         </div>
         <div class="shop-list" id="shop-list"></div>
       </div>
-      <div class="kicker shop-sub">LEVELS</div>
+      <div class="kicker shop-sub" data-i18n="shop.levels">LEVELS</div>
       <div class="shop-levels" id="shop-levels"></div>
       <div class="ov-actions">
-        <button class="btn go" id="shop-close" type="button">Terug</button>
+        <button class="btn go" id="shop-close" type="button" data-i18n="shop.back">Terug</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="overlay" id="options" hidden>
+    <div class="card opts">
+      <h1 data-i18n="opt.title">Opties</h1>
+      <div class="kicker" data-i18n="opt.language">Taal</div>
+      <div class="langs" id="opt-langs"></div>
+      <div class="kicker" data-i18n="opt.sound">Geluid</div>
+      <div class="langs"><button class="chip" id="opt-sound" type="button"></button></div>
+      <div class="ov-actions">
+        <button class="btn ghost" id="opt-intro" type="button" data-i18n="opt.intro">Intro opnieuw bekijken</button>
+        <button class="btn go" id="opt-close" type="button" data-i18n="opt.close">Klaar</button>
       </div>
     </div>
   </div>
@@ -106,15 +121,16 @@
     <div class="intro-shade"></div>
     <div class="intro-title">
       <div class="it-main">BALANS</div>
-      <div class="it-sub">met Pilo</div>
+      <div class="it-sub" data-i18n="intro.with">met Pilo</div>
     </div>
-    <button class="btn go intro-play" id="intro-play" type="button">SPELEN</button>
+    <button class="btn go intro-play" id="intro-play" type="button" data-i18n="start.play">SPELEN</button>
+    <button class="intro-opt" id="intro-opt" type="button" data-i18n-aria="start.options" aria-label="Opties">⚙</button>
     <button class="intro-sound" id="intro-sound" type="button" aria-label="Geluid aan">🔈 geluid aan</button>
   </div>
 
   <div class="stageup" id="stageup" hidden>
     <video id="upgrade-video" src="video/upgrade.mp4" playsinline preload="none"></video>
-    <div class="su-label"><div class="su-title" id="su-title"></div><div class="su-tap">Tik om verder te gaan</div></div>
+    <div class="su-label"><div class="su-title" id="su-title"></div><div class="su-tap" data-i18n="stageup.tap">Tik om verder te gaan</div></div>
   </div>
 
   <div class="bonus" id="bonus" hidden>
@@ -124,17 +140,18 @@
     <div class="bn2">
       <div class="bn2-title" id="bn2-title"></div>
       <div class="bn2-text" id="bn2-text"></div>
-      <button class="btn go" id="bn2-done" type="button" hidden>Verder</button>
+      <button class="btn go" id="bn2-done" type="button" hidden data-i18n="bow.on">Verder</button>
     </div>
   </div>
 
   <div class="rotate" id="rotate">
     <canvas id="rotate-pilo" width="240" height="260"></canvas>
     <div class="phone"><i></i></div>
-    <div class="rt-title">Draai je telefoon</div>
-    <div class="rt-text">Balans speel je liggend: dan heeft de wind de ruimte.</div>
+    <div class="rt-title" data-i18n="rotate.title">Draai je telefoon</div>
+    <div class="rt-text" data-i18n="rotate.text">Balans speel je liggend: dan heeft de wind de ruimte.</div>
   </div>
 
+  <script src="js/i18n.js"></script>
   <script src="js/sim.js"></script>
   <script src="js/pilo.js"></script>
   <script src="js/archery.js"></script>

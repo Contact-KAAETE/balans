@@ -190,7 +190,7 @@
     placements = []; selectedItem = null; streaks = [];
     $('overlay').hidden = true; $('shop').hidden = true;
     $('lvl-num').textContent = level.id;
-    $('lvl-name').textContent = level.name;
+    $('lvl-name').textContent = T('lv.' + level.id);
     buildTray(); rebuild(); resize(); tut.load(level); focusDefault(); drops = []; preloadDecor();
   }
 
@@ -300,21 +300,21 @@
         try { done = localStorage.getItem('balans.tut2') === '1'; } catch (_) {}
         if (lvSave(1).completions > 0) done = true;
         const st = [
-          { t: 'Dit is Pilo', s: 'Hij balanceert op één veervoet. Hij is nog van hout, met een eenvoudige gyroscoop. Duwtjes vangt hij op, maar niet alles.', wait: 'tap', hl: 'pilo', cam: () => focus(0, -70, 1.6), lock: true },
-          { t: 'Wind door het raam', s: 'De wind komt van rechts en duwt Pilo naar links. De balk onderin toont in 15 stappen hoe het gaat: groen is veilig, rood is kritiek.', wait: 'tap', hl: 'wind', cam: () => focus(70, -40, 1.15), lock: true },
-          { t: 'En als hij niets vasthoudt?', s: 'Druk op START en kijk goed.', wait: 'started', hl: 'start', cam: focusDefault, startOnly: true, firstRun: true },
-          { t: 'Oei, Pilo!', s: 'De windvlagen waren te sterk voor zijn gyroscoop. Geef hem iets te dragen. Maar in welke hand?', wait: 'tap', hl: null, cam: null, lock: true, retryOnTap: true },
-          { t: 'Geef Pilo iets vast', s: 'Sleep een voorwerp naar een hand. Elke arm kan maar zoveel tillen: te zwaar en hij breekt af.', wait: 'placed', hl: 'hands', cam: focusDefault },
-          { t: 'Klaar?', s: 'Houd Pilo 15 seconden overeind. Druk op START.', wait: 'started', hl: 'start', cam: null },
+          { t: T('tut.1.t'), s: T('tut.1.s'), wait: 'tap', hl: 'pilo', cam: () => focus(0, -70, 1.6), lock: true },
+          { t: T('tut.2.t'), s: T('tut.2.s'), wait: 'tap', hl: 'wind', cam: () => focus(70, -40, 1.15), lock: true },
+          { t: T('tut.3.t'), s: T('tut.3.s'), wait: 'started', hl: 'start', cam: focusDefault, startOnly: true, firstRun: true },
+          { t: T('tut.4.t'), s: T('tut.4.s'), wait: 'tap', hl: null, cam: null, lock: true, retryOnTap: true },
+          { t: T('tut.5.t'), s: T('tut.5.s'), wait: 'placed', hl: 'hands', cam: focusDefault },
+          { t: T('tut.ready.t'), s: T('tut.ready.s', { n: L.duration }), wait: 'started', hl: 'start', cam: null },
           END,
         ];
         return { st, home: 4, first: done ? 4 : 0 };
       }
       const st = [];
       const seen = lvSave(L.id).completions > 0;
-      if (L.intro && !seen) st.push({ t: L.intro.t, s: L.intro.s, wait: 'tap', hl: 'wind', cam: focusDefault, lock: true });
-      st.push({ t: 'Kies voor elke hand', s: 'Sleep voorwerpen naar Pilo. Let op de draaglast van zijn armen.', wait: 'placed', hl: 'hands', cam: focusDefault });
-      st.push({ t: 'Klaar?', s: `Houd Pilo ${L.duration} seconden overeind. Druk op START.`, wait: 'started', hl: 'start', cam: null });
+      if (L.intro && !seen) st.push({ t: T('lv.' + L.id), s: T('lv.' + L.id + '.intro'), wait: 'tap', hl: 'wind', cam: focusDefault, lock: true });
+      st.push({ t: T('tut.hands.t'), s: T('tut.hands.s'), wait: 'placed', hl: 'hands', cam: focusDefault });
+      st.push({ t: T('tut.ready.t'), s: T('tut.ready.s', { n: L.duration }), wait: 'started', hl: 'start', cam: null });
       st.push(END);
       return { st, home: st.length - 3, first: 0 };
     }
@@ -339,6 +339,7 @@
       get hl() { return steps[i] ? steps[i].hl : null; },
       get firstRun() { return !!(steps[i] && steps[i].firstRun); },
       load(L) { lv = L; const r = stepsFor(L); steps = r.st; home = r.home; i = r.first; show(); },
+      refresh() { if (!lv) return; steps = stepsFor(lv).st; if (!$('coach').hidden) show(); },
       show,
       allows(what) { const st = steps[i]; if (!st) return true; if (st.lock) return false; if (st.startOnly) return what === 'start'; return true; },
       tap() { const st = steps[i]; if (st && st.wait === 'tap') { if (st.retryOnTap) retry(); next(); return true; } return false; },
@@ -405,7 +406,7 @@
     for (const it of level.items) {
       const el = document.createElement('div');
       el.className = 'part'; el.dataset.part = it.id;
-      el.innerHTML = `<span class="badge"></span><canvas width="80" height="80"></canvas><span class="nm">${it.name}</span><span class="cost">${it.mass.toFixed(1).replace('.', ',')} kg · ${it.cost}</span>`;
+      el.innerHTML = `<span class="badge"></span><canvas width="80" height="80"></canvas><span class="nm">${T('item.' + it.id)}</span><span class="cost">${it.mass.toFixed(1).replace('.', ',')} kg · ${it.cost}</span>`;
       const c = el.querySelector('canvas').getContext('2d');
       c.translate(40, 14); c.scale(1.7, 1.7); Pilo.item(c, it.id);
       el.addEventListener('pointerdown', e => {
@@ -468,7 +469,7 @@
       return;
     }
     if (S.LEVELS[levelIdx + 1]) setLevel(levelIdx + 1);
-    else { $('ov-text').textContent = 'Meer kamers van Pilo\'s huis komen eraan: de zolder, de kelder en de verborgen tuin. Speel levels opnieuw voor extra munten.'; $('ov-next').hidden = true; }
+    else { $('ov-text').textContent = T('win.end'); $('ov-next').hidden = true; }
   });
   $('ov-shop').addEventListener('click', openShop);
   $('btn-coins').addEventListener('click', () => { if (phase !== 'run') openShop(); });
@@ -485,7 +486,6 @@
     shop.open = false; $('shop').hidden = true;
     if (shop.from === 'overlay') $('overlay').hidden = false;
   }
-  const TIER_NAME = ['Eenvoudig', 'Middenklasse', 'Geavanceerd', 'Zeer exclusief'];
   function renderShop() {
     $('shop-coins').textContent = save.coins;
     const list = $('shop-list'); list.innerHTML = '';
@@ -493,10 +493,10 @@
       const tier = save.upgrades[cat.id] || 0, cur = cat.parts[tier], nxt = cat.parts[tier + 1];
       const row = document.createElement('div'); row.className = 'up';
       const dots = cat.parts.map((_, k) => `<i class="${k <= tier ? 'on' : ''}"></i>`).join('');
-      const label = nxt ? `<span class="coin"></span>${nxt.price}` : 'MAX';
+      const label = nxt ? `<span class="coin"></span>${nxt.price}` : T('shop.max');
       const show = nxt || cur;
-      row.innerHTML = `<img class="pic" alt="" src="img/parts/${cat.id}-${show.tier}.jpg"><div class="nm">${cat.name} <span class="tier">${TIER_NAME[tier]}</span></div><button class="btn buy" type="button">${label}</button>
-        <div class="ds">${cat.desc}. Nu: ${cur.name}${nxt ? ' → ' + nxt.name : ''}</div>
+      row.innerHTML = `<img class="pic" alt="" src="img/parts/${cat.id}-${show.tier}.jpg"><div class="nm">${T('cat.' + cat.id)} <span class="tier">${T('tier.' + tier)}</span></div><button class="btn buy" type="button">${label}</button>
+        <div class="ds">${T('catd.' + cat.id)}. ${T('shop.now')}: ${T('part.' + cur.id)}${nxt ? ' → ' + T('part.' + nxt.id) : ''}</div>
         <div class="dots">${dots}</div>`;
       const b = row.querySelector('.buy');
       b.disabled = !nxt || save.coins < nxt.price;
@@ -504,14 +504,14 @@
       list.appendChild(row);
     }
     const nextAt = mat.stage < 10 ? Pilo.totalForStage(mat.stage + 1) - mat.total : 0;
-    $('shop-look').innerHTML = `<b>Stage ${mat.stage}/10</b><br>${mat.name}<br>${mat.stage < 10 ? `Nog ${nextAt} upgrade${nextAt > 1 ? 's' : ''} tot: ${Pilo.STAGES[mat.stage].name}` : 'Volledig geüpgraded!'}`;
+    $('shop-look').innerHTML = `<b>${T('shop.stage', { n: mat.stage })}</b><br>${T('stage.' + mat.stage)}<br>${mat.stage < 10 ? T('shop.next', { n: nextAt, name: T('stage.' + (mat.stage + 1)) }) : T('shop.full')}`;
     const lv = $('shop-levels'); lv.innerHTML = '';
     S.LEVELS.forEach((L, idx) => {
       const r = save.levels[L.id] || { stars: 0 };
       const b = document.createElement('button'); b.type = 'button';
       b.className = 'lv' + (idx === levelIdx ? ' cur' : '');
       b.disabled = !unlocked(idx);
-      b.innerHTML = `<div class="k">LEVEL ${L.id}${unlocked(idx) ? '' : ' · OP SLOT'}</div><div class="n">${L.name}</div><div class="st">${'★'.repeat(r.stars)}${'☆'.repeat(3 - r.stars)}</div>`;
+      b.innerHTML = `<div class="k">${T('hud.level')} ${L.id}${unlocked(idx) ? '' : ' · ' + T('shop.locked')}</div><div class="n">${T('lv.' + L.id)}</div><div class="st">${'★'.repeat(r.stars)}${'☆'.repeat(3 - r.stars)}</div>`;
       b.addEventListener('click', () => { shop.open = false; setLevel(idx); });
       lv.appendChild(b);
     });
@@ -531,7 +531,7 @@
   // New look stage reached: Martin's upgrade video, tap to skip.
   function playStageUp(m) {
     const box = $('stageup'), v = $('upgrade-video');
-    $('su-title').textContent = `Stage ${m.stage}: ${m.name}!`;
+    $('su-title').textContent = T('stageup', { n: m.stage, name: T('stage.' + m.stage) });
     box.hidden = false; v.currentTime = 0; v.muted = false;
     const p = v.play();
     if (p && p.catch) p.catch(() => { v.muted = true; v.play().catch(() => { box.hidden = true; }); });
@@ -835,7 +835,7 @@
       ctx.beginPath(); ctx.arc(p.x, p.y, (18 + pulse * (strong ? 8 : 3)) * cam.s, 0, Math.PI * 2); ctx.stroke();
       ctx.shadowBlur = 0; ctx.globalAlpha = 1;
       ctx.fillStyle = COL.cyan; ctx.font = `700 ${Math.max(10, 11 * cam.s)}px system-ui`; ctx.textAlign = 'center';
-      ctx.fillText(h.id === 'L' ? 'LINKS' : 'RECHTS', p.x, p.y + 44 * cam.s);
+      ctx.fillText(T(h.id === 'L' ? 'hud.left' : 'hud.right'), p.x, p.y + 44 * cam.s);
       ctx.restore();
     }
   }
@@ -882,8 +882,8 @@
       ctx.restore();
     }
     ctx.fillStyle = COL.ink; ctx.font = '600 10px system-ui'; ctx.textAlign = right ? 'right' : 'left';
-    ctx.fillText('WIND', x + dir * 6, cy - gh / 2 - 18);
-    ctx.fillStyle = COL.cyan; ctx.fillText((s < 0.45 ? 'ZWAK' : s < 0.75 ? 'MATIG' : 'VLAAG') + (right ? ' ←' : ' →'), x + dir * 6, cy - gh / 2 - 6);
+    ctx.fillText(T('hud.wind'), x + dir * 6, cy - gh / 2 - 18);
+    ctx.fillStyle = COL.cyan; ctx.fillText(T(s < 0.45 ? 'wind.weak' : s < 0.75 ? 'wind.mid' : 'wind.gust') + (right ? ' ←' : ' →'), x + dir * 6, cy - gh / 2 - 6);
   }
 
   function drawFx() {
@@ -918,7 +918,7 @@
       const k = clock - fx.winAt, a = Math.min(1, k * 3) * Math.min(1, (2.4 - k) * 2), sc = 0.8 + 0.2 * Math.min(1, k * 4);
       ctx.save(); ctx.globalAlpha = a; ctx.translate(cam.w / 2, cam.top + 40); ctx.scale(sc, sc);
       ctx.font = `900 ${Math.min(52, cam.w / 11)}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillStyle = COL.green; ctx.shadowColor = COL.green; ctx.shadowBlur = 24; ctx.fillText('LEVEL COMPLEET!', 0, 0);
+      ctx.fillStyle = COL.green; ctx.shadowColor = COL.green; ctx.shadowBlur = 24; ctx.fillText(T('win.big'), 0, 0);
       ctx.restore();
     }
     if (fx.flash > 0) { ctx.fillStyle = `rgba(255,240,210,${fx.flash * 0.7})`; ctx.fillRect(0, 0, cam.w, cam.h); }
@@ -945,28 +945,28 @@
   }
   function failText() {
     const arm = sim.events.find(e => e.type === 'arm');
-    if (arm) return `De ${arm.item.name.toLowerCase()} was te zwaar voor zijn ${arm.hand === 'L' ? 'linker' : 'rechter'}arm. Kies iets lichters.`;
-    if (!placements.length) return 'Zonder iets in zijn handen blaast de wind hem om.';
-    const tip = save.coins >= 25 ? ' Tip: met je munten kun je Pilo upgraden.' : '';
+    if (arm) return T('fail.arm', { item: T('item.' + arm.item.id).replace(/\s*\(.*\)$/, '').toLowerCase(), side: T(arm.hand === 'L' ? 'fail.left' : 'fail.right') });
+    if (!placements.length) return T('fail.empty');
+    const tip = save.coins >= 25 ? T('fail.tip') : '';
     const m = level.wind.mode;
     if (m === 'sweep') {
-      if (placements.length === 1) return 'De ventilator draait: gewicht in één hand helpt maar één kant op. Probeer beide handen.';
-      return 'De ventilator was te sterk. Kies een andere verdeling.' + tip;
+      if (placements.length === 1) return T('fail.sweep1');
+      return T('fail.sweep2') + tip;
     }
-    if (m === 'bursts') return 'De voordeur blies hem om. Rechts wat gewicht vangt de stoten op, maar niet te zwaar.' + tip;
-    if (m === 'shake') return 'Het trillen en de stoom van links waren te veel. Gewicht links helpt tegen de stoom.' + tip;
-    if (m === 'switch') return 'De wind sprong van kant. Verdeel het gewicht over beide handen.' + tip;
-    if (m === 'storm') return 'De storm was te sterk. Verdeel het gewicht en maak Pilo sterker.' + tip;
-    if (placements.some(p => itemOf(p.item).fill)) return 'Het water maakte hem steeds zwaarder. Let op welke kant de emmer hangt.' + tip;
+    if (m === 'bursts') return T('fail.bursts') + tip;
+    if (m === 'shake') return T('fail.shake') + tip;
+    if (m === 'switch') return T('fail.switch') + tip;
+    if (m === 'storm') return T('fail.storm') + tip;
+    if (placements.some(p => itemOf(p.item).fill)) return T('fail.water') + tip;
     const leanLeft = sim.theta < 0, windFromRight = level.wind.from === 'right';
     if (leanLeft && windFromRight) {
-      if (placements.some(p => p.hand === 'L')) return 'Gewicht links helpt de wind juist. Probeer de andere hand.';
-      return 'De wind won: rechts mocht hij meer gewicht dragen.';
+      if (placements.some(p => p.hand === 'L')) return T('fail.wrongside');
+      return T('fail.tooLight');
     }
-    return 'Te veel gewicht aan één kant. Probeer een andere hand of een lichter voorwerp.';
+    return T('fail.generic');
   }
   function showBanner(title, text) {
-    $('bn-title').textContent = title; $('bn-text').textContent = text; $('bn-tap').textContent = 'Tik om opnieuw';
+    $('bn-title').textContent = title; $('bn-text').textContent = text; $('bn-tap').textContent = T('lose.tap');
     $('banner').hidden = false;
   }
   function finishWin() {
@@ -986,12 +986,12 @@
     save.coins += earn; persist();
     setTimeout(() => { updateCoins(true); tone(1175, 0.2, 'triangle', 0.1); }, 1200);
     $('overlay').querySelector('.card').className = 'card win';
-    $('ov-kicker').textContent = 'LEVEL ' + level.id + ' VOLTOOID';
-    $('ov-title').textContent = 'Pilo staat in balans';
+    $('ov-kicker').textContent = T('win.kicker', { n: level.id });
+    $('ov-title').textContent = T('win.title');
     $('ov-stars').innerHTML = [0, 1, 2].map(i => `<span class="${i < stars ? '' : 'off'}">★</span>`).join('');
-    $('ov-text').innerHTML = `<div class="earn"><span class="coin"></span>+${earn} balansmunten</div>${Math.round(green * 100)}% van de tijd in het groen, ${left} budget over.${stars < 3 ? ' Meer sterren geven extra munten.' : ''}`;
+    $('ov-text').innerHTML = `<div class="earn"><span class="coin"></span>${T('win.coins', { n: earn })}</div>${T('win.text', { g: Math.round(green * 100), b: left })}${stars < 3 ? T('win.more') : ''}`;
     $('ov-next').hidden = false;
-    $('ov-next').textContent = S.LEVELS[levelIdx + 1] ? 'Volgend level' : 'Verder';
+    $('ov-next').textContent = T(S.LEVELS[levelIdx + 1] ? 'win.next' : 'win.on');
     setTimeout(() => { if (!shop.open) $('overlay').hidden = false; }, 2600);
   }
 
@@ -1015,7 +1015,10 @@
     const box = $('intro'), v = $('intro-video');
     v.loop = true;
     const p = v.play(); if (p && p.catch) p.catch(() => {});
-    $('intro-sound').addEventListener('click', e => { e.stopPropagation(); v.muted = !v.muted; if (!v.muted) { v.currentTime = 0; v.play().catch(() => {}); } $('intro-sound').textContent = v.muted ? '🔈 geluid aan' : '🔇 geluid uit'; });
+    $('intro-sound').addEventListener('click', e => { e.stopPropagation(); v.muted = !v.muted; if (!v.muted) { v.currentTime = 0; v.play().catch(() => {}); } soundLabel(); });
+    function soundLabel() { $('intro-sound').textContent = T(v.muted ? 'intro.sound_on' : 'intro.sound_off'); }
+    soundLabel(); I18N.onChange(soundLabel);
+    $('intro-opt').addEventListener('click', e => { e.stopPropagation(); openOptions(); });
     $('intro-play').addEventListener('click', e => { e.stopPropagation(); audio(); tryLockLandscape(); v.pause(); box.hidden = true; resize(); });
   })();
 
@@ -1055,7 +1058,7 @@
       fx.lostShown = true;
       const first = tut.firstRun;
       tut.event('lost');
-      if (!first) showBanner(['PILO VALT OM!', 'BOINK!', 'OEPS!'][Math.floor(Math.random() * 3)], failText());
+      if (!first) showBanner(T('lose.' + (1 + Math.floor(Math.random() * 3))), failText());
     }
     drawShopPilo(clock, dt);
     drawRotatePilo(clock);
@@ -1068,13 +1071,47 @@
     requestAnimationFrame(frame);
   }
 
+  // ---------- options: language and sound ----------
+  let muted = false;
+  try { muted = localStorage.getItem('balans.mute') === '1'; } catch (_) {}
+  function openOptions() {
+    const wrap = $('opt-langs'); wrap.innerHTML = '';
+    for (const c of I18N.LANGS) {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'chip' + (c === I18N.lang ? ' on' : '');
+      b.textContent = I18N.name(c);
+      b.addEventListener('click', () => { I18N.set(c); openOptions(); });
+      wrap.appendChild(b);
+    }
+    $('opt-sound').textContent = T(muted ? 'opt.off' : 'opt.on');
+    $('opt-sound').classList.toggle('on', !muted);
+    $('options').hidden = false;
+  }
+  $('opt-sound').addEventListener('click', () => {
+    muted = !muted; try { localStorage.setItem('balans.mute', muted ? '1' : '0'); } catch (_) {}
+    if (actx) { if (muted) actx.suspend(); else actx.resume(); }
+    openOptions();
+  });
+  $('opt-close').addEventListener('click', () => { $('options').hidden = true; });
+  $('opt-intro').addEventListener('click', () => {
+    $('options').hidden = true; const v = $('intro-video');
+    $('intro').hidden = false; v.currentTime = 0; v.play().catch(() => {});
+  });
+  $('btn-opt').addEventListener('click', () => { if (phase !== 'run') openOptions(); });
+  I18N.onChange(() => {
+    $('lvl-name').textContent = T('lv.' + level.id);
+    buildTray(); rebuild();
+    if (shop.open) renderShop();
+    tut.refresh();
+  });
+
   // ---------- boot ----------
+  I18N.apply();
   // start at the first level not yet completed
   levelIdx = Math.max(0, S.LEVELS.findIndex((L, i) => unlocked(i) && !(save.levels[L.id] || {}).completions));
   if (levelIdx < 0 || !S.LEVELS[levelIdx]) levelIdx = 0;
   level = S.LEVELS[levelIdx];
   $('lvl-num').textContent = level.id;
-  $('lvl-name').textContent = level.name;
+  $('lvl-name').textContent = T('lv.' + level.id);
   buildTray();
   buildBalanceBar();
   rebuild();
