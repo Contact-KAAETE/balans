@@ -56,7 +56,7 @@
         { id: 'R', x: 49, y: -29, cap: 1.3 },
       ],
       // An oscillating fan on the floor sweeps left and right: the push changes side.
-      wind: { mode: 'sweep', from: 'sweep', base: -20, amp: 75, period: 3.2, gust: 0.1, h: 60 },
+      wind: { mode: 'sweep', from: 'sweep', base: -20, amp: 60, period: 3.2, gust: 0.1, h: 60 },
       items: [
         { id: 'cushion', name: 'Kussen', mass: 0.4, cost: 10 },
         { id: 'book', name: 'Boek', mass: 0.9, cost: 20 },
@@ -273,7 +273,21 @@
   // Play style (Martin, 2026-12-13): the player balances Pilo by holding left or right, which slides his
   // counterweight. Items are handed to him during the attempt; the player taps the hand that takes them.
   // If nobody chooses in time he grabs it with the hand on the side he is leaning to.
-  const CONTROL = { ctrlMax: 150, assist: 0.7, offerTime: 2.6, capMul: 1.6, slew: 7, damp: 180 };
+  const CONTROL = { ctrlMax: 180, assist: 0.6, offerTime: 2.4, capMul: 1.6, slew: 8, damp: 160, tip: 1.3 };
+  // Difficulty per room (Martin, 2026-12-14: more tension, he should tip faster). 0 = attic, 1 = street.
+  // Surprise gusts come with a short warning (warn seconds) so the player can brace.
+  const HARD = [0, 0.06, 0.2, 0.4, 0.55, 0.75, 1];
+  function gustPlan(level, seed) {
+    const h = HARD[Math.min(HARD.length - 1, level.id - 1)] ?? 0.5;
+    let r = seed >>> 0 || 1; const rnd = () => ((r = (r * 1664525 + 1013904223) >>> 0) / 4294967296);
+    const out = []; let t = 3 + rnd() * 2;
+    const gap = 5.2 - 2.4 * h;
+    while (t < level.duration - 1) {
+      out.push({ t, dir: rnd() < 0.5 ? -1 : 1, power: 60 + 70 * h + rnd() * 30, len: 0.7 + rnd() * 0.5, warn: 0.9 - 0.3 * h });
+      t += gap * (0.75 + rnd() * 0.6);
+    }
+    return out;
+  }
   function dropsFor(level) {
     if (level.drops) return level.drops;
     const n = level.items.length, d = level.duration;
@@ -303,6 +317,8 @@
       level, arms, theta: 0, omega: 0, integ: 0, gyro: 0, wind: 0, t: 0,
       state: 'running', cause: '', events: [], greenTime: 0, balance: 0, side: 0,
       live, input: 0, ctrl: 0, offer: null, queue: live ? dropsFor(level).map(d => ({ ...d })) : [],
+      gusts: live ? gustPlan(level, level.seed ?? Math.floor(Math.random() * 1e9)) : [], warn: null, surprise: 0,
+      hard: HARD[Math.min(HARD.length - 1, level.id - 1)] ?? 0.5,
     };
   }
 
@@ -325,9 +341,19 @@
   function step(sim, dt) {
     const L = sim.level, P = L.pilo;
     sim.t += dt;
-    const W = sim.state === 'running' ? windTorque(L, sim.t) * Math.cos(sim.theta) : 0;
+    let W = sim.state === 'running' ? windTorque(L, sim.t) * Math.cos(sim.theta) : 0;
+    // Surprise gusts: announced shortly before (sim.warn), then a hard shove.
+    sim.warn = null; sim.surprise = 0;
+    if (sim.live && sim.state === 'running') for (const g of sim.gusts) {
+      const d = sim.t - g.t;
+      if (d < 0 && d > -g.warn) sim.warn = { dir: g.dir, in: -d, of: g.warn };
+      else if (d >= 0 && d < g.len) { const k = Math.sin(Math.PI * d / g.len); sim.surprise = g.dir * g.power * k * (L.windMul || 1) * (L.gustMul || 1); }
+    }
+    W += sim.surprise;
     sim.wind = W;
-    const G = gravityTorque(sim);
+    let G = gravityTorque(sim);
+    // Live play: the further he leans, the faster he goes (top-heavy feel).
+    if (sim.live) G *= 1 + CONTROL.tip * (0.6 + 0.6 * sim.hard) * Math.min(1, Math.abs(sim.theta) / (L.failAngle * DEG));
     // Items handed over during the attempt.
     if (sim.live && sim.state === 'running') {
       if (!sim.offer && sim.queue.length && sim.t >= sim.queue[0].t) {
@@ -376,7 +402,7 @@
     }
   }
 
-  const api = { DEG, STEPS, SCALE, CONTROL, give, dropsFor, step, LEVELS, PART_CATS, MAX_TIER, partOf, applyUpgrades, createSim, windTorque, gustProfile, colourStep };
+  const api = { DEG, STEPS, SCALE, CONTROL, HARD, gustPlan, give, dropsFor, step, LEVELS, PART_CATS, MAX_TIER, partOf, applyUpgrades, createSim, windTorque, gustProfile, colourStep };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.BalansSim = api;
 })(typeof window !== 'undefined' ? window : globalThis);

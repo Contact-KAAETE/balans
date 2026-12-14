@@ -111,6 +111,7 @@
   }
   const sfx = {
     place: () => tone(660, 0.12, 'triangle', 0.12, 880),
+    heart: () => { tone(70, 0.16, 'sine', 0.35, 50); setTimeout(() => tone(62, 0.2, 'sine', 0.3, 45), 170); },
     deny: () => tone(180, 0.18, 'square', 0.06, 120),
     start: () => tone(330, 0.2, 'sine', 0.1, 660),
     panic: () => tone(500, 0.5, 'sawtooth', 0.05, 1200),
@@ -156,6 +157,7 @@
   function rebuild() {
     sim = S.createSim(level, null, save.upgrades); // live play: items arrive during the attempt
     placements = []; steer.clear(); offerSeen = null;
+    $('danger').style.opacity = 0;
     phase = 'build';
     timeScale = targetScale = 1;
     resetFx();
@@ -197,6 +199,7 @@
 
   // ---------- failures: four different ways to fall ----------
   function beginFailure() {
+    $('danger').style.opacity = 0;
     fx.failAt = clock; targetScale = 0.25; sfx.panic();
     focus(Math.sin(sim.theta) * 60, -60, 1.3);
   }
@@ -876,6 +879,22 @@
   }
 
   // The item being handed over: floats above Pilo with a countdown ring; tap a side to choose the hand.
+  // A surprise gust is coming: a flashing warning on the side it will come from.
+  function drawGustWarning(t) {
+    if (phase !== 'run' || !sim.warn) return;
+    const fromLeft = sim.warn.dir > 0, k = 1 - sim.warn.in / sim.warn.of;
+    const x = fromLeft ? 44 + cam.w * 0.02 : cam.w - 44 - cam.w * 0.02, y = cam.top + (cam.h - cam.top) * 0.36;
+    const blink = Math.sin(t * 22) > -0.2 ? 1 : 0.35;
+    ctx.save(); ctx.globalAlpha = blink;
+    ctx.fillStyle = COL.red; ctx.shadowColor = COL.red; ctx.shadowBlur = FX * 20;
+    ctx.font = `900 ${Math.round(22 + 10 * k)}px system-ui`; ctx.textAlign = 'center';
+    ctx.fillText(fromLeft ? '»' : '«', x, y);
+    ctx.font = '800 12px system-ui'; ctx.fillText(T('gust.warn'), x + (fromLeft ? 30 : -30), y + 22);
+    const g = ctx.createLinearGradient(fromLeft ? 0 : cam.w, 0, fromLeft ? cam.w * 0.12 : cam.w * 0.88, 0);
+    g.addColorStop(0, `rgba(255,51,85,${0.35 * k})`); g.addColorStop(1, 'rgba(255,51,85,0)');
+    ctx.shadowBlur = 0; ctx.globalAlpha = 1; ctx.fillStyle = g; ctx.fillRect(fromLeft ? 0 : cam.w * 0.88, 0, cam.w * 0.12, cam.h);
+    ctx.restore();
+  }
   function drawOffer() {
     const el = $('offer'), o = phase === 'run' && sim.offer;
     el.hidden = !o; if (!o) return;
@@ -1016,7 +1035,7 @@
     $('banner').hidden = false;
   }
   function finishWin() {
-    phase = 'done';
+    phase = 'done'; targetScale = 1; $('danger').style.opacity = 0;
     fx.winAt = clock;
     for (let i = 0; i < (TOUCH ? 90 : 160); i++) {
       const a = rand(0, Math.PI * 2), sp = rand(150, 900);
@@ -1051,6 +1070,7 @@
     drawHandTargets(t);
     drawFx();
     drawOffer();
+    drawGustWarning(t);
     if (level.habitat === 'woonkamer' && !decorOk) drawFan(t, windS);
     drawElement(t, windS);
     drawStreaks(windS);
@@ -1106,6 +1126,12 @@
     } else acc = 0;
     for (const e of sim.events) if (e.type === 'arm' && !fx.brokenArms[e.hand]) breakArm(e.hand);
     if (phase === 'run') {
+      // Near-fall: slow motion and a red edge, so the scare is felt and there is just time to save him.
+      const lean = Math.abs(sim.theta / S.DEG) / sim.level.failAngle;
+      if (!fx.close && lean > 0.6) { fx.close = true; targetScale = 0.35; sfx.heart && sfx.heart(); }
+      else if (fx.close && lean < 0.45) { fx.close = false; targetScale = 1; }
+      $('danger').style.opacity = clamp((lean - 0.45) / 0.4, 0, 1).toFixed(2);
+      if (sim.warn && fx.warnFor !== sim.warn.of + sim.warn.dir + Math.round(sim.t - sim.warn.in)) { fx.warnFor = sim.warn.of + sim.warn.dir + Math.round(sim.t - sim.warn.in); tone(330, 0.18, 'square', 0.06); setTimeout(() => tone(330, 0.18, 'square', 0.06), 220); }
       if (sim.input) sim.steered = true;
       placements = sim.events.filter(e => e.type === 'give').map(e => ({ hand: e.hand, item: e.item.id }));
       const key = sim.offer ? sim.offer.at : null;
