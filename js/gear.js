@@ -9,7 +9,7 @@
     { id: 'spring', price: 90,  fx: { bump: 0.4, assist: 1.12 } },
     { id: 'grip',   price: 120, fx: { oil: 0, water: 0.5, recoil: 0.75 } },
     { id: 'spike',  price: 140, fx: { oil: 0.25, water: 0.7, bump: 0.85 } },
-    { id: 'cork',   price: 160, fx: { water: 0, wobble: 0.9 } },
+    { id: 'cork',   price: 120, fx: { water: 0, wobble: 0.9 } },
     { id: 'magnet', price: 200, fx: { metal: 1 } },
     { id: 'track',  price: 280, fx: { bump: 0.3, wobble: 0.6, oil: 0.7, water: 0.8, speed: 0.92 } },
   ];

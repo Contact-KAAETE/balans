@@ -1,7 +1,10 @@
-/* Balans: "De rit" — shooter prototype in the attic (Martin, 2026-12-14).
+/* Balans: "De rit" — shooter in the attic (Martin, 2026-12-14).
    Pilo rides right on his wheel through the attic. The player keeps him upright with the pads (or arrow keys)
-   and taps the scene to fire his cork gun. Every shot kicks him back (recoil), floor bumps and enemies shove him.
-   Balance stays the core: shoot too wildly and he tips over. */
+   and aims by dragging on the scene; letting go fires the cork gun.
+   Martin, 14:49: no recoil on flat ground. Only on an uphill does a shot tip him back: one shot leans him far
+   but he can recover, a second shot on the same slope throws him over. Clinging critters still pull him over.
+   Weather (wind, rain, lightning; snow and hail ready for later rooms) makes aiming harder.
+   Some ground can only be crossed with the right wheel; it is announced at the start and by a sign. */
 (function (root) {
   'use strict';
   const $ = id => document.getElementById(id);
@@ -14,16 +17,20 @@
     length: 3600, speed: 62,                 // world units; ~58 s ride
     mass: 165, I: 90.75, tip: 1.6, fail: 26,  // gravity torque = mass * sin(theta), grows with lean
     ctrl: 190, slew: 9, assist: 45, kp: 1000, kd: 420, damp: 120,
-    recoil: 0.72, cooldown: 0.26, bullet: 560,
-    maxCling: 5, invuln: 1.0,
+    slopeKick: 1.6, saveLean: 0.55, cooldown: 0.26, bullet: 560,
+    maxCling: 6, invuln: 1.0,
     // Weapons (Martin: animals give points to upgrade the gun). Each has 4 levels; level 0 is free.
     weapons: {
       rate: { cost: [0, 40, 90, 180], val: [0.34, 0.27, 0.21, 0.16] },     // seconds between shots
-      damper: { cost: [0, 50, 110, 220], val: [1, 0.8, 0.62, 0.45] },      // recoil multiplier
+      damper: { cost: [0, 50, 110, 220], val: [1, 0.8, 0.62, 0.45] },      // weather-proof sight: weather influence on corks
       spread: { cost: [0, 80, 170, 320], val: [1, 2, 3, 3] },              // corks per shot
       power: { cost: [0, 60, 130, 260], val: [1, 1, 2, 2] },               // damage per cork
     },
     bump: 1.0, mothHit: 1.25, mouseHit: 1.7,
+    // the attic course (fractions of the length)
+    hills: [0.22, 0.5, 0.8],
+    weather: [{ kind: 'wind', a: 0.12, b: 0.34, dir: -1, f: 190 }, { kind: 'rain', a: 0.42, b: 0.6 }, { kind: 'lightning', a: 0.7, b: 0.93 }],
+    gates: [{ kind: 'deep', at: 0.645, w: 170, need: ['cork', 'track'] }],
   };
   const FOOT = 37; // Pilo's drawing origin sits this far above the wheel contact
 
@@ -84,7 +91,21 @@
   const sx = x => piloX + (x - st.x) * s;
   const sy = y => floorY + y * s;
   const toWorld = (px, py) => ({ x: st.x + (px - piloX) / s, y: (py - floorY) / s });
-  const local = (lx, ly) => { const c = Math.cos(st.th), n = Math.sin(st.th); return { x: st.x + lx * c - ly * n, y: lx * n + ly * c }; };
+  const local = (lx, ly) => { const c = Math.cos(st.th), n = Math.sin(st.th); return { x: st.x + lx * c - ly * n, y: st.gy + lx * n + ly * c }; };
+  // ground height (negative = up) and the hill/gate/weather at a spot
+  const HILL = { up: 260, top: 140, down: 220, h: 46 };
+  function ground(x) {
+    for (const h of st.hills) {
+      const a = h.x0, b = a + HILL.up, c = b + HILL.top, d = c + HILL.down;
+      if (x >= a && x < b) return -HILL.h * (x - a) / HILL.up;
+      if (x >= b && x < c) return -HILL.h;
+      if (x >= c && x < d) return -HILL.h * (1 - (x - c) / HILL.down);
+    }
+    return 0;
+  }
+  const uphill = x => st.hills.find(h => x >= h.x0 && x < h.x0 + HILL.up) || null;
+  const zoneAt = x => st.zones.find(z => x >= z.x0 && x <= z.x1) || null;
+  const gateAt = x => st.gates.find(g => x >= g.x0 && x <= g.x1) || null;
   const GUN = { x: 44, y: -70 }; // right hand, relative to the wheel contact, upright
 
   // ---------- game state ----------
@@ -94,19 +115,28 @@
       cling: [], coins: 0, kills: 0, shots: 0, inv: 0, down: 0, cool: 0,
       aim: -0.15, flash: 0, shake: 0, red: 0,
       bullets: [], foes: [], bits: [], pops: [], bumps: [], patches: [], nextFoe: 2.2, done: '', doneAt: 0, slipT: 0, spin: 0,
+      gy: 0, hills: [], zones: [], gates: [], aimPt: null, bolt: 0, nextBolt: 2, banner: null, gearWheel: 'wood',
     };
+    // course: hills, weather zones, gates that need a certain wheel
+    st.hills = R.hills.map(f => ({ x0: f * R.length, shots: 0 }));
+    st.zones = R.weather.map(z => ({ ...z, x0: z.a * R.length, x1: z.b * R.length }));
+    st.gates = R.gates.map(g => ({ ...g, x0: g.at * R.length, x1: g.at * R.length + g.w }));
+    const busy = x => st.hills.some(h => x > h.x0 - 120 && x < h.x0 + HILL.up + HILL.top + HILL.down + 80) || st.gates.some(g => x > g.x0 - 200 && x < g.x1 + 120);
     // equipped wheel + hat, and the balance parts from the shop (tiers 0-3)
-    st.gear = (opts.gear && opts.gear()) || {};
+    st.gear = (opts.gear && opts.gear()) || {}; st.gearWheel = st.gear.wheel || 'wood';
     st.fx = root.Gear ? root.Gear.effects(st.gear) : { bump: 1, wobble: 1, oil: 1, water: 1, metal: 0, recoil: 1, assist: 1, speed: 1, flyers: 1, bullet: 1, drop: 1, coins: 1, clingMass: 1, finish: 1 };
     const up = (opts.upgrades && opts.upgrades()) || {}, tier = k => Math.min(3, up[k] || 0);
     st.pf = { ctrl: 1 + 0.08 * tier('counterweight'), cling: 1 - 0.07 * tier('arm'), damp: 1 + 0.1 * tier('joint'), bump: 1 - 0.12 * tier('foot'), wobble: 1 - 0.12 * tier('aero'), assist: 1 + 0.15 * tier('core') };
     // ground patches in the attic: oil spots, puddles under the leaky roof, metal plates. Each wheel likes a different one.
     for (let x = 1000; x < R.length - 300; x += rand(560, 860)) {
-      const kind = ['oil', 'water', 'metal'][Math.floor(Math.random() * 3)];
-      st.patches.push({ x0: x, x1: x + rand(130, 210), kind });
+      const kind = ['oil', 'water', 'metal'][Math.floor(Math.random() * 3)], w = rand(130, 210);
+      if (!busy(x) && !busy(x + w)) st.patches.push({ x0: x, x1: x + w, kind });
     }
+    // announce what this ride asks of his wheels
+    const g0 = st.gates[0];
+    if (g0) st.banner = { text: T(g0.need.includes(st.gearWheel) ? 'gate.ok' : 'gate.warn', { what: T('gate.' + g0.kind), wheels: g0.need.map(w => T('wheel.' + w)).join(T('gate.or')) }), t: 5 };
     // loose planks on the floor: each one jolts him
-    for (let x = 450; x < R.length - 200; x += rand(560, 760) * (1 - 0.45 * x / R.length)) st.bumps.push({ x, hit: false, big: x > R.length * 0.5 && Math.random() < 0.4 });
+    for (let x = 450; x < R.length - 200; x += rand(560, 760) * (1 - 0.45 * x / R.length)) if (!busy(x)) st.bumps.push({ x, hit: false, big: x > R.length * 0.5 && Math.random() < 0.4 });
     hud();
   }
 
@@ -134,6 +164,15 @@
     st.nextFoe = rand(1.4, 2.4) * (1 - 0.5 * prog);
   }
 
+  // Weather pushes corks around. The weather-proof sight (damper) and the monocle soften it.
+  function weatherOn(b, dt) {
+    const z = zoneAt(b.x); if (!z) return;
+    const m = gun().damper;
+    if (z.kind === 'wind') { b.vx += z.dir * z.f * m * dt; b.vy += Math.sin(st.t * 7 + b.x * 0.02) * 60 * m * dt; }
+    else if (z.kind === 'rain') { b.vy += 260 * m * dt; b.vx -= b.vx * 0.25 * m * dt; }
+    else if (z.kind === 'snow') { b.vx -= b.vx * 0.9 * m * dt; b.vy += 70 * m * dt; }
+    else if (z.kind === 'hail') { b.vx += rand(-1, 1) * 900 * m * dt; b.vy += rand(-1, 1) * 900 * m * dt; }
+  }
   function shoot(px, py) {
     if (st.done || st.down > 0 || st.cool > 0) return;
     const g = local(GUN.x, GUN.y), tw = toWorld(px, py);
@@ -141,12 +180,19 @@
     a = clamp(a, -Math.PI * 0.62, Math.PI * 0.35); // can't shoot backwards through himself
     const w = gun();
     st.aim = a; st.cool = w.rate; st.shots++; st.flash = 0.08;
+    const blind = st.bolt > 0 ? rand(-0.3, 0.3) * w.damper : 0; // shooting into a lightning flash: you can't see
     for (let k = 0; k < w.spread; k++) {
-      const aa = a + (k - (w.spread - 1) / 2) * 0.09;
+      const aa = a + blind + (k - (w.spread - 1) / 2) * 0.09;
       st.bullets.push({ x: g.x, y: g.y, vx: Math.cos(aa) * R.bullet * st.fx.bullet + R.speed, vy: Math.sin(aa) * R.bullet * st.fx.bullet, life: 1.4, dmg: w.power });
     }
-    // recoil: the kick pushes him away from where he shoots
-    st.om -= Math.cos(a) * R.recoil * w.damper * st.fx.recoil * (1 + 0.15 * (w.spread - 1)) * (1 + 0.4 * Math.abs(Math.sin(a)));
+    // Martin: no kick on flat ground. Uphill, the first shot leans him back hard (recoverable), the second throws him over.
+    const hill = uphill(st.x);
+    if (hill) {
+      hill.shots++;
+      st.om -= hill.shots === 1 ? R.slopeKick * st.fx.recoil : R.slopeKick * 3;
+      st.saveT = hill.shots === 1 ? 1.0 : 0; // the first kick can never throw him over by itself
+      st.slopeWarn = hill; st.shake = Math.max(st.shake, 5);
+    }
     st.shake = Math.max(st.shake, 2);
     pop(); tone(220, 0.08, 'square', 0.04, 140);
   }
@@ -194,7 +240,15 @@
       if (st.down <= 0 && !st.done) { st.th = 0; st.om = 0; st.inv = R.invuln; st.target = 1; }
     } else if (!st.done) {
       // move on
+      const gate = st.gates.find(g => !g.passed && st.x + R.speed * dt >= g.x0 - 12);
+      if (gate && !gate.need.includes(st.gearWheel)) {
+        // stranded: the right wheel is missing. The run ends here; coins are kept.
+        st.done = 'stuck'; st.stuckAt = gate; st.doneAt = st.t; tone(200, 0.4, 'triangle', 0.08, 120);
+      } else {
+      if (gate && st.x > gate.x1) gate.passed = true;
       st.x += R.speed * st.fx.speed * dt; st.spin = st.x / 11;
+      const inGate = gateAt(st.x);
+      st.gy = ground(st.x) + (inGate ? (st.gearWheel === 'cork' ? 4 + Math.sin(st.t * 5) * 2 : 12) : 0);
       const fx = st.fx, pf = st.pf;
       const patch = st.patches.find(p => st.x >= p.x0 && st.x <= p.x1);
       const onMetal = patch && patch.kind === 'metal' && fx.metal;
@@ -214,13 +268,22 @@
       const gy = clamp(-(R.kp * st.th + R.kd * st.om), -am, am);
       const acc = (G + st.ctrl * R.ctrl * pf.ctrl + gy - R.damp * pf.damp * st.om) / R.I;
       st.om += acc * dt; st.th += st.om * dt;
+      if (st.saveT > 0) { st.saveT -= dt; const lim = -R.saveLean * R.fail * DEG; if (st.th < lim) { st.th = lim; if (st.om < 0) st.om *= 0.3; } }
       if (Math.abs(st.th) > R.fail * DEG) fall();
       // planks
       for (const b of st.bumps) if (!b.hit && st.x >= b.x) { b.hit = true; st.om += (Math.random() < 0.5 ? -1 : 1) * R.bump * (b.big ? 1.5 : 1) * st.fx.bump * st.pf.bump * (onMetal ? 0.2 : 1); st.shake = b.big ? 7 : 4; tone(b.big ? 100 : 140, 0.14, 'triangle', 0.09); }
       // enemies
       st.nextFoe -= dt; if (st.nextFoe <= 0 && st.x < R.length - 250) spawn();
-      if (st.x >= R.length) { st.done = 'won'; st.doneAt = st.t; [523, 659, 784, 1047].forEach((f, k) => setTimeout(() => tone(f, 0.22, 'triangle', 0.1), k * 110)); }
+      }
+      if (!st.done && st.x >= R.length) { st.done = 'won'; st.doneAt = st.t; [523, 659, 784, 1047].forEach((f, k) => setTimeout(() => tone(f, 0.22, 'triangle', 0.1), k * 110)); }
     }
+    // lightning in the storm zone: a blinding flash every few seconds
+    if (st.bolt > 0) st.bolt -= dt;
+    const zNow = zoneAt(st.x);
+    if (zNow && zNow.kind === 'lightning' && !st.done) { st.nextBolt -= dt; if (st.nextBolt <= 0) { st.bolt = 0.4; st.nextBolt = rand(1.6, 3); tone(70, 0.8, 'sawtooth', 0.07, 40); } }
+    if (st.banner) { st.banner.t -= dt; if (st.banner.t <= 0) st.banner = null; }
+    if (st.slopeWarn && !uphill(st.x)) st.slopeWarn = null;
+    weatherHud(zNow);
     // near-fall slow motion
     if (!st.done && st.down <= 0) {
       const lean = Math.abs(st.th) / (R.fail * DEG);
@@ -231,11 +294,12 @@
     for (const f of st.foes) {
       if (f.flashT > 0) f.flashT -= dt;
       f.ph += dt; f.x += f.vx * dt;
+      if (f.kind === 'mouse' || f.kind === 'horse') f.y = ground(f.x) + (f.kind === 'mouse' ? -9 : -4);
       if (f.kind === 'spider') { f.y += (f.drop - f.y) * Math.min(1, 2.2 * dt); }
       else if (f.kind === 'bird') { f.y += Math.sin(f.ph * 5) * 25 * dt; if (f.x - st.x < 160) f.y += ((-130) - f.y) * Math.min(1, 2 * dt); }
       else if (f.kind === 'cat') {
         if (!f.jumped && f.x - st.x < 130) { f.jumped = true; f.vy = -330; tone(660, 0.12, 'sine', 0.06, 990); }
-        if (f.jumped) { f.vy += 700 * dt; f.y = Math.min(-8, f.y + f.vy * dt); }
+        if (f.jumped) { f.vy += 700 * dt; f.y = Math.min(ground(f.x) - 8, f.y + f.vy * dt); } else f.y = ground(f.x) - 8;
       }
       else if (f.kind === 'moth') {
         const dx = f.x - st.x;
@@ -251,8 +315,9 @@
       }
     }
     for (const b of st.bullets) {
+      weatherOn(b, dt);
       b.x += b.vx * dt; b.y += b.vy * dt; b.vy += 260 * st.fx.drop * dt; b.life -= dt;
-      if (b.y > 0) b.life = 0;
+      if (b.y > ground(b.x)) b.life = 0;
       for (const f of st.foes) {
         if (f.hp <= 0 || b.life <= 0) continue;
         if (Math.hypot(b.x - f.x, b.y - f.y) < f.r * 1.4 + 6) {
@@ -370,7 +435,7 @@
     const blink = st.inv > 0 && Math.floor(st.t * 12) % 2 === 0;
     if (blink && st.down <= 0) return;
     ctx.save();
-    ctx.translate(sx(st.x), sy(0)); ctx.scale(s, s); ctx.rotate(st.th);
+    ctx.translate(sx(st.x), sy(st.gy)); ctx.scale(s, s); ctx.rotate(st.th);
     const lean = Math.abs(st.th) / (R.fail * DEG);
     const mood = st.down > 0 ? 'dizzy' : st.done === 'won' ? 'happy' : lean > 0.6 ? 'panic' : lean > 0.3 ? 'worried' : 'calm';
     const SC = (root.BalansSim || {}).SCALE || ['#39ff88'];
@@ -402,10 +467,73 @@
     }
     ctx.restore();
   }
+  // hills (wooden ramps) and gates (ground that needs a certain wheel), with a sign before each gate
+  function drawCourse(t) {
+    for (const h of st.hills) {
+      const a = h.x0, b = a + HILL.up, c = b + HILL.top, d = c + HILL.down;
+      if (sx(d) < -20 || sx(a) > W + 20) continue;
+      ctx.fillStyle = '#7a5130'; ctx.strokeStyle = '#2a1a0c'; ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.moveTo(sx(a), floorY); ctx.lineTo(sx(b), sy(-HILL.h)); ctx.lineTo(sx(c), sy(-HILL.h)); ctx.lineTo(sx(d), floorY); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = 'rgba(40,24,10,.55)'; ctx.lineWidth = 1.5;
+      for (let x = a + 40; x < d; x += 40) { const y = ground(x); ctx.beginPath(); ctx.moveTo(sx(x), sy(y) + 2); ctx.lineTo(sx(x), floorY - 1); ctx.stroke(); }
+      ctx.fillStyle = '#a8794a'; ctx.beginPath(); ctx.moveTo(sx(a), floorY); ctx.lineTo(sx(b), sy(-HILL.h)); ctx.lineTo(sx(c), sy(-HILL.h)); ctx.lineTo(sx(d), floorY);
+      ctx.lineTo(sx(d) - 4, floorY); ctx.lineTo(sx(c) - 2, sy(-HILL.h) + 5); ctx.lineTo(sx(b) + 2, sy(-HILL.h) + 5); ctx.lineTo(sx(a) + 4, floorY); ctx.closePath(); ctx.fill();
+    }
+    for (const g of st.gates) {
+      const x0 = sx(g.x0), x1 = sx(g.x1); if (x1 < -40 || x0 > W + 300) continue;
+      // deep puddle: dark water sunk into the floor
+      const grd = ctx.createLinearGradient(0, floorY - 4 * s, 0, floorY + 30 * s);
+      grd.addColorStop(0, 'rgba(120,180,230,.9)'); grd.addColorStop(1, 'rgba(20,40,70,.95)');
+      ctx.fillStyle = grd; ctx.beginPath(); ctx.roundRect(x0, floorY - 4 * s, x1 - x0, 34 * s, 10); ctx.fill();
+      ctx.strokeStyle = 'rgba(230,245,255,.7)'; ctx.lineWidth = 1.5;
+      for (let k = 0; k < 3; k++) { const rx = x0 + (x1 - x0) * (0.2 + 0.3 * k) + Math.sin(t * 2 + k) * 6; ctx.beginPath(); ctx.ellipse(rx, floorY - 2 * s, 14 * s, 2 * s, 0, 0, 7); ctx.stroke(); }
+      // sign before it, showing the wheels that get you across
+      const px = sx(g.x0 - 110), py = floorY;
+      if (px > -80 && px < W + 80) {
+        ctx.fillStyle = '#5a3a1e'; ctx.fillRect(px - 3, py - 92 * s, 6, 92 * s);
+        const bw = 26 * s * g.need.length + 18 * s, bh = 40 * s, bx = px - bw / 2, by = py - 120 * s;
+        ctx.fillStyle = '#d9b27a'; ctx.strokeStyle = '#3a2410'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.roundRect(bx, by, bw, bh, 6); ctx.fill(); ctx.stroke();
+        g.need.forEach((w, i) => { const im = root.Gear && root.Gear.img('wheel-' + w); if (im) { const iw = 22 * s, ih = iw * im.naturalHeight / im.naturalWidth; ctx.drawImage(im, bx + 9 * s + i * 26 * s, by + bh / 2 - ih / 2, iw, ih); } });
+        ctx.fillStyle = '#2a6fb5'; ctx.beginPath(); ctx.ellipse(px, by - 9 * s, 12 * s, 5 * s, 0, 0, 7); ctx.fill();
+      }
+    }
+  }
+  // weather visuals: behind the critters (wind streaks, rain, snow) and in front (flash handled in render)
+  function drawWeatherBack(t) {
+    for (const z of st.zones) {
+      const a = Math.max(0, sx(z.x0)), b = Math.min(W, sx(z.x1)); if (b <= a) continue;
+      ctx.save(); ctx.beginPath(); ctx.rect(a, 0, b - a, floorY + 4); ctx.clip();
+      if (z.kind === 'wind') {
+        ctx.strokeStyle = 'rgba(160,240,255,.5)'; ctx.lineWidth = 2;
+        for (let k = 0; k < 14; k++) { const y = 40 + ((k * 53) % (floorY - 60)), x = ((k * 137 - t * 420 * -z.dir) % (W + 200) + W + 200) % (W + 200) - 100; ctx.beginPath(); ctx.moveTo(x, y); ctx.quadraticCurveTo(x + 30, y - 6, x + 70, y); ctx.stroke(); }
+      } else if (z.kind === 'rain' || z.kind === 'lightning') {
+        ctx.strokeStyle = 'rgba(150,200,255,.55)'; ctx.lineWidth = 1.5;
+        for (let k = 0; k < 40; k++) { const x = (k * 97 + 13) % W, y = ((k * 61 + t * 520) % (floorY + 40)) - 20; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - 3, y + 14); ctx.stroke(); }
+        if (z.kind === 'lightning') { ctx.fillStyle = 'rgba(10,15,40,.28)'; ctx.fillRect(a, 0, b - a, floorY); }
+      } else if (z.kind === 'snow' || z.kind === 'hail') {
+        ctx.fillStyle = z.kind === 'snow' ? 'rgba(255,255,255,.85)' : 'rgba(220,235,255,.95)';
+        for (let k = 0; k < 50; k++) { const x = ((k * 83 + Math.sin(t + k) * 20) % W + W) % W, y = ((k * 47 + t * (z.kind === 'snow' ? 60 : 380)) % (floorY + 20)) - 10; ctx.beginPath(); ctx.arc(x, y, z.kind === 'snow' ? 2.4 : 1.8, 0, 7); ctx.fill(); }
+      }
+      ctx.restore();
+    }
+  }
+  function drawWeatherFront() {}
+  // aiming: a short dotted path from the gun towards the finger (without weather, so weather can still spoil it)
+  function drawAim() {
+    if (!st.aimPt || st.done || st.down > 0 || st.bolt > 0) return;
+    const g = local(GUN.x, GUN.y), tw = toWorld(st.aimPt.x, st.aimPt.y);
+    const a = clamp(Math.atan2(tw.y - g.y, tw.x - g.x), -Math.PI * 0.62, Math.PI * 0.35);
+    let x = g.x, y = g.y, vx = Math.cos(a) * R.bullet * st.fx.bullet + R.speed, vy = Math.sin(a) * R.bullet * st.fx.bullet;
+    ctx.fillStyle = 'rgba(255,240,190,.9)';
+    for (let k = 0; k < 9; k++) { for (let j = 0; j < 4; j++) { x += vx / 120; y += vy / 120; vy += 260 * st.fx.drop / 120; } ctx.beginPath(); ctx.arc(sx(x), sy(y), 3.2 - k * 0.22, 0, 7); ctx.fill(); }
+    ctx.strokeStyle = 'rgba(255,240,190,.9)'; ctx.lineWidth = 2; const cx = st.aimPt.x, cy = st.aimPt.y;
+    ctx.beginPath(); ctx.arc(cx, cy, 13, 0, 7); ctx.moveTo(cx - 19, cy); ctx.lineTo(cx - 7, cy); ctx.moveTo(cx + 7, cy); ctx.lineTo(cx + 19, cy); ctx.moveTo(cx, cy - 19); ctx.lineTo(cx, cy - 7); ctx.moveTo(cx, cy + 7); ctx.lineTo(cx, cy + 19); ctx.stroke();
+  }
   function render(t) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const sh = st.shake; ctx.translate(rand(-sh, sh), rand(-sh, sh));
     drawRoom(st.x);
+    drawCourse(t);
     // ground patches
     for (const p of st.patches) {
       const x0 = sx(p.x0), x1 = sx(p.x1); if (x1 < -20 || x0 > W + 20) continue;
@@ -435,6 +563,7 @@
       ctx.strokeStyle = '#3a2a1a'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(fx, floorY); ctx.lineTo(fx, floorY - 160 * s); ctx.stroke();
       ctx.fillStyle = '#ffd34a'; ctx.beginPath(); ctx.moveTo(fx, floorY - 160 * s); ctx.lineTo(fx + 60 * s, floorY - 140 * s); ctx.lineTo(fx, floorY - 120 * s); ctx.fill();
     }
+    drawWeatherBack(t);
     for (const f of st.foes) drawFoe(f, t);
     drawPilo(t);
     ctx.fillStyle = '#e8c88a'; ctx.strokeStyle = '#5a3a1a'; ctx.lineWidth = 1.5;
@@ -448,10 +577,35 @@
     ctx.font = '900 20px system-ui'; ctx.textAlign = 'center';
     for (const p of st.pops) { ctx.globalAlpha = clamp(p.life * 1.6, 0, 1); ctx.fillStyle = '#ffd34a'; ctx.strokeStyle = '#5a3200'; ctx.lineWidth = 4; ctx.strokeText(p.text, sx(p.x), sy(p.y)); ctx.fillText(p.text, sx(p.x), sy(p.y)); }
     ctx.globalAlpha = 1;
+    drawAim();
+    drawWeatherFront(t);
+    if (st.slopeWarn && !st.done) {
+      const p = local(0, -150), x = sx(p.x), y = sy(p.y), k = 1 + Math.sin(t * 12) * 0.08;
+      ctx.save(); ctx.translate(x, y); ctx.scale(k, k);
+      ctx.fillStyle = '#ffcf3a'; ctx.strokeStyle = '#5a3200'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(0, -16); ctx.lineTo(15, 11); ctx.lineTo(-15, 11); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#5a3200'; ctx.font = '900 16px system-ui'; ctx.textAlign = 'center'; ctx.fillText('!', 0, 8); ctx.restore();
+    }
+    if (st.banner) {
+      ctx.save(); ctx.globalAlpha = clamp(st.banner.t, 0, 1);
+      ctx.font = '800 15px system-ui'; ctx.textAlign = 'center';
+      const tw = ctx.measureText(st.banner.text).width + 28, y = 64;
+      ctx.fillStyle = 'rgba(20,12,6,.82)'; ctx.strokeStyle = '#ffd27a'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.roundRect(W / 2 - tw / 2, y, tw, 30, 15); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#ffe2a0'; ctx.fillText(st.banner.text, W / 2, y + 20); ctx.restore();
+    }
     if (st.red > 0.05) { ctx.fillStyle = `rgba(255,40,60,${0.25 * st.red})`; ctx.fillRect(-20, -20, W + 40, H + 40); }
+    if (st.bolt > 0) { ctx.fillStyle = `rgba(235,240,255,${Math.min(0.85, st.bolt * 2.6)})`; ctx.fillRect(-20, -20, W + 40, H + 40); }
   }
 
   // ---------- HUD + flow ----------
+  let lastWeather = '';
+  function weatherHud(z) {
+    const k = z ? z.kind + (z.kind === 'wind' ? (z.dir < 0 ? '←' : '→') : '') : '';
+    if (k === lastWeather) return; lastWeather = k;
+    const el = $('ride-weather'); if (!el) return;
+    el.hidden = !z; if (z) el.textContent = T('weather.' + z.kind) + (z.kind === 'wind' ? (z.dir < 0 ? ' ←' : ' →') : '');
+  }
   function hud() {
     if (!st) return;
     const n = st.cling.length;
@@ -466,8 +620,9 @@
     $('ride-end-title').textContent = T(won ? 'ride.won' : 'ride.lost');
     $('ride-end').querySelector('.card').className = 'card ' + (won ? 'win' : 'lose');
     $('ride-end-stars').innerHTML = won ? [0, 1, 2].map(i => `<span class="${i < stars ? '' : 'off'}">★</span>`).join('') : '';
-    $('ride-end-title').textContent = won ? T('ride.won') : T(st.over === 'cling' ? 'ride.lostCling' : 'ride.lost');
-    $('ride-end-text').textContent = T('ride.result', { k: st.kills, c: total, d: Math.round(Math.min(1, st.x / R.length) * 100) });
+    $('ride-end-title').textContent = won ? T('ride.won') : st.done === 'stuck' ? T('ride.stuck') : T(st.over === 'cling' ? 'ride.lostCling' : 'ride.lost');
+    $('ride-end-text').textContent = T('ride.result', { k: st.kills, c: total, d: Math.round(Math.min(1, st.x / R.length) * 100) }) +
+      (st.done === 'stuck' ? ' ' + T('ride.stuckText', { what: T('gate.' + st.stuckAt.kind), wheels: st.stuckAt.need.map(w => T('wheel.' + w)).join(T('gate.or')) }) : '');
     $('ride-wallet').textContent = opts.coins ? opts.coins() : 0;
     $('ride-end').hidden = false;
   }
@@ -496,6 +651,11 @@
     $('ride-pad-l').classList.toggle('on', [...held.values()].includes(-1) || !!keys.L);
     $('ride-pad-r').classList.toggle('on', [...held.values()].includes(1) || !!keys.R);
   }
+  function aimTo() {
+    if (!st || !st.aimPt) return;
+    const g = local(GUN.x, GUN.y), tw = toWorld(st.aimPt.x, st.aimPt.y);
+    st.aim = clamp(Math.atan2(tw.y - g.y, tw.x - g.x), -Math.PI * 0.62, Math.PI * 0.35);
+  }
   function bind() {
     cv = $('ride-canvas'); ctx = cv.getContext('2d');
     for (const [id, d] of [['ride-pad-l', -1], ['ride-pad-r', 1]]) {
@@ -503,7 +663,12 @@
     }
     const up = e => { if (held.delete(e.pointerId)) applyInput(); };
     window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
-    cv.addEventListener('pointerdown', e => { e.preventDefault(); audio(); shoot(e.clientX, e.clientY); });
+    // Martin: real aiming. Press and drag on the scene to aim (dotted path + crosshair), let go to fire.
+    let aimId = null;
+    cv.addEventListener('pointerdown', e => { e.preventDefault(); audio(); aimId = e.pointerId; if (st) st.aimPt = { x: e.clientX, y: e.clientY }; aimTo(); });
+    window.addEventListener('pointermove', e => { if (e.pointerId === aimId && st && st.aimPt) { st.aimPt = { x: e.clientX, y: e.clientY }; aimTo(); } });
+    const release = e => { if (e.pointerId !== aimId) return; aimId = null; if (st && st.aimPt) { const p = st.aimPt; st.aimPt = null; shoot(p.x, p.y); } };
+    window.addEventListener('pointerup', release); window.addEventListener('pointercancel', e => { if (e.pointerId === aimId) { aimId = null; if (st) st.aimPt = null; } });
     window.addEventListener('keydown', e => {
       if ($('ride').hidden || e.repeat) return;
       if (e.key === 'ArrowLeft' || e.key === 'a') { keys.L = 1; applyInput(); }
