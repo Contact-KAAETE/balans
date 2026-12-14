@@ -15,7 +15,14 @@
     mass: 165, I: 90.75, tip: 1.6, fail: 26,  // gravity torque = mass * sin(theta), grows with lean
     ctrl: 190, slew: 9, assist: 45, kp: 1000, kd: 420, damp: 120,
     recoil: 0.72, cooldown: 0.26, bullet: 560,
-    hearts: 3, invuln: 1.6,
+    maxCling: 5, invuln: 1.0,
+    // Weapons (Martin: animals give points to upgrade the gun). Each has 4 levels; level 0 is free.
+    weapons: {
+      rate: { cost: [0, 40, 90, 180], val: [0.34, 0.27, 0.21, 0.16] },     // seconds between shots
+      damper: { cost: [0, 50, 110, 220], val: [1, 0.8, 0.62, 0.45] },      // recoil multiplier
+      spread: { cost: [0, 80, 170, 320], val: [1, 2, 3, 3] },              // corks per shot
+      power: { cost: [0, 60, 130, 260], val: [1, 1, 2, 2] },               // damage per cork
+    },
     bump: 1.0, mothHit: 1.25, mouseHit: 1.7,
   };
   const FOOT = 37; // Pilo's drawing origin sits this far above the wheel contact
@@ -83,24 +90,37 @@
   function reset() {
     st = {
       x: 0, th: 0, om: 0, input: 0, ctrl: 0, t: 0, scale: 1, target: 1,
-      hearts: R.hearts, coins: 0, kills: 0, shots: 0, inv: 0, down: 0, cool: 0,
+      cling: [], coins: 0, kills: 0, shots: 0, inv: 0, down: 0, cool: 0,
       aim: -0.15, flash: 0, shake: 0, red: 0,
       bullets: [], foes: [], bits: [], pops: [], bumps: [], nextFoe: 2.2, done: '', doneAt: 0,
     };
     // loose planks on the floor: each one jolts him
-    for (let x = 500; x < R.length - 200; x += rand(420, 700)) st.bumps.push({ x, hit: false });
+    for (let x = 450; x < R.length - 200; x += rand(560, 760) * (1 - 0.45 * x / R.length)) st.bumps.push({ x, hit: false, big: x > R.length * 0.5 && Math.random() < 0.4 });
     hud();
   }
 
   function spawn() {
     const prog = st.x / R.length;
     const ahead = st.x + (W - piloX) / s + 40;
-    if (Math.random() < 0.55 - 0.15 * prog) {
-      st.foes.push({ kind: 'moth', x: ahead, y: rand(-190, -95), vx: -rand(25, 45) - 30 * prog, ph: rand(0, 6), hp: 1, r: 17 });
+    const r = Math.random();
+    // Martin, 2026-12-14: more critters further on: birds, a kitten, rocking horses.
+    if (prog > 0.6 && r < 0.12) {
+      st.foes.push({ kind: 'horse', x: ahead + 40, y: -4, vx: -32, ph: 0, hp: 4, r: 30, pts: 8, mass: 0 });
+    } else if (prog > 0.35 && r < 0.24) {
+      st.foes.push({ kind: 'cat', x: ahead, y: -8, vx: -rand(70, 95), vy: 0, ph: 0, hp: 3, r: 18, pts: 6, mass: 0.8, jumped: false });
+    } else if (prog > 0.12 && r < 0.36) {
+      st.foes.push({ kind: 'bird', x: ahead, y: rand(-215, -150), vx: -rand(85, 120), ph: rand(0, 6), hp: 1, r: 15, pts: 3, mass: 0.2 });
+    } else if (prog > 0.45 && r < 0.5) {
+      // spider drops from the rafters on a thread
+      st.foes.push({ kind: 'spider', x: ahead + rand(40, 160), y: -330, vx: 0, ph: 0, hp: 2, r: 15, drop: rand(-150, -100), pts: 4, mass: 0.45 });
+    } else if (r < 0.6 - 0.1 * prog) {
+      st.foes.push({ kind: 'moth', x: ahead, y: rand(-190, -95), vx: -rand(25, 45) - 30 * prog, ph: rand(0, 6), hp: 1, r: 17, pts: 2, mass: 0.25 });
     } else {
-      st.foes.push({ kind: 'mouse', x: ahead, y: -9, vx: -rand(40, 70) - 40 * prog, ph: 0, hp: 2, r: 15 });
+      st.foes.push({ kind: 'mouse', x: ahead, y: -9, vx: -rand(40, 70) - 45 * prog, ph: 0, hp: 2, r: 15, pts: 3, mass: 0.55 });
     }
-    st.nextFoe = rand(1.3, 2.4) * (1 - 0.4 * prog);
+    // sometimes a little pack
+    if (prog > 0.3 && Math.random() < 0.25 * prog) st.foes.push({ kind: 'mouse', x: ahead + 60, y: -9, vx: -rand(50, 80) - 45 * prog, ph: 0, hp: 2, r: 15, pts: 3, mass: 0.55 });
+    st.nextFoe = rand(1.4, 2.4) * (1 - 0.5 * prog);
   }
 
   function shoot(px, py) {
@@ -108,26 +128,41 @@
     const g = local(GUN.x, GUN.y), tw = toWorld(px, py);
     let a = Math.atan2(tw.y - g.y, tw.x - g.x);
     a = clamp(a, -Math.PI * 0.62, Math.PI * 0.35); // can't shoot backwards through himself
-    st.aim = a; st.cool = R.cooldown; st.shots++; st.flash = 0.08;
-    st.bullets.push({ x: g.x, y: g.y, vx: Math.cos(a) * R.bullet + R.speed, vy: Math.sin(a) * R.bullet, life: 1.4 });
+    const w = gun();
+    st.aim = a; st.cool = w.rate; st.shots++; st.flash = 0.08;
+    for (let k = 0; k < w.spread; k++) {
+      const aa = a + (k - (w.spread - 1) / 2) * 0.09;
+      st.bullets.push({ x: g.x, y: g.y, vx: Math.cos(aa) * R.bullet + R.speed, vy: Math.sin(aa) * R.bullet, life: 1.4, dmg: w.power });
+    }
     // recoil: the kick pushes him away from where he shoots
-    st.om -= Math.cos(a) * R.recoil * (1 + 0.4 * Math.abs(Math.sin(a)));
+    st.om -= Math.cos(a) * R.recoil * w.damper * (1 + 0.15 * (w.spread - 1)) * (1 + 0.4 * Math.abs(Math.sin(a)));
     st.shake = Math.max(st.shake, 2);
     pop(); tone(220, 0.08, 'square', 0.04, 140);
   }
 
-  function hitPilo(dir, power) {
-    if (st.inv > 0 || st.down > 0) return;
-    st.om += dir * power; st.inv = 0.5; st.shake = 7; st.red = 1;
-    tone(110, 0.25, 'sawtooth', 0.08, 70);
+  function gun() {
+    const lv = (opts.weapons && opts.weapons()) || {}, out = {};
+    for (const k in R.weapons) out[k] = R.weapons[k].val[Math.min(3, lv[k] || 0)];
+    return out;
+  }
+  // An animal that reaches Pilo grabs hold of him: extra weight on that spot. Too many and he goes down.
+  const SPOTS = { bird: [[-6, -136], [16, -128], [-22, -124]], cat: [[-28, -40], [30, -62], [0, -80]], mouse: [[30, -30], [20, -10], [38, -50], [-30, -30]], moth: [[8, -118], [-14, -100], [26, -96]], spider: [[0, -130], [24, -112], [-20, -120]] };
+  function cling(f) {
+    if (st.down > 0) return;
+    const spots = SPOTS[f.kind], used = st.cling.filter(c => c.kind === f.kind).length;
+    const [lx, ly] = spots[used % spots.length];
+    st.cling.push({ kind: f.kind, lx: lx + rand(-4, 4), ly: ly + rand(-4, 4), mass: f.mass, pts: f.pts, ph: rand(0, 6) });
+    st.om += (f.kind === 'mouse' ? -1 : -0.6) * 0.55; st.shake = 5; st.red = 0.7;
+    tone(140, 0.2, 'sawtooth', 0.07, 90);
+    hud();
+    if (st.cling.length >= R.maxCling) { st.over = 'cling'; fall(); }
   }
 
   function fall() {
-    st.hearts--; st.down = 1.1; st.target = 0.3; st.shake = 10;
-    tone(300, 0.5, 'sawtooth', 0.08, 60);
-    for (let i = 0; i < 14; i++) st.bits.push({ x: st.x + rand(-20, 20), y: -60, vx: rand(-180, 180), vy: rand(-320, -80), life: rand(0.5, 1), col: '#c99a5b' });
-    hud();
-    if (st.hearts <= 0) { st.done = 'lost'; st.doneAt = st.t; }
+    st.down = 9; st.target = 0.3; st.shake = 10;
+    tone(300, 0.6, 'sawtooth', 0.08, 50);
+    for (let i = 0; i < 18; i++) st.bits.push({ x: st.x + rand(-20, 20), y: -60, vx: rand(-180, 180), vy: rand(-320, -80), life: rand(0.5, 1), col: '#c99a5b' });
+    st.done = 'lost'; st.doneAt = st.t; hud();
   }
 
   function step(dt) {
@@ -139,20 +174,24 @@
 
     if (st.down > 0) {
       st.down -= dt; st.th *= 0.9; st.om = 0;
-      if (st.down <= 0 && st.hearts > 0) { st.th = 0; st.om = 0; st.inv = R.invuln; st.target = 1; }
+      if (st.down <= 0 && !st.done) { st.th = 0; st.om = 0; st.inv = R.invuln; st.target = 1; }
     } else if (!st.done) {
       // move on
       st.x += R.speed * dt;
       // balance
       st.ctrl += (st.input - st.ctrl) * Math.min(1, R.slew * dt);
       const lean = Math.abs(st.th) / (R.fail * DEG);
-      const G = R.mass * Math.sin(st.th) * (1 + R.tip * Math.min(1, lean));
+      let G = R.mass * Math.sin(st.th) * (1 + R.tip * Math.min(1, lean));
+      const c0 = Math.cos(st.th), s0 = Math.sin(st.th);
+      for (const c of st.cling) G += c.mass * 1.6 * (c.lx * c0 - c.ly * s0); // clinging animals pull him over
+      // he wobbles more the further he gets (uneven attic floor)
+      G += Math.sin(st.t * 1.7) * 18 * (st.x / R.length);
       const gy = clamp(-(R.kp * st.th + R.kd * st.om), -R.assist, R.assist);
       const acc = (G + st.ctrl * R.ctrl + gy - R.damp * st.om) / R.I;
       st.om += acc * dt; st.th += st.om * dt;
       if (Math.abs(st.th) > R.fail * DEG) fall();
       // planks
-      for (const b of st.bumps) if (!b.hit && st.x >= b.x) { b.hit = true; st.om += (Math.random() < 0.5 ? -1 : 1) * R.bump; st.shake = 4; tone(140, 0.12, 'triangle', 0.08); }
+      for (const b of st.bumps) if (!b.hit && st.x >= b.x) { b.hit = true; st.om += (Math.random() < 0.5 ? -1 : 1) * R.bump * (b.big ? 1.5 : 1); st.shake = b.big ? 7 : 4; tone(b.big ? 100 : 140, 0.14, 'triangle', 0.09); }
       // enemies
       st.nextFoe -= dt; if (st.nextFoe <= 0 && st.x < R.length - 250) spawn();
       if (st.x >= R.length) { st.done = 'won'; st.doneAt = st.t; [523, 659, 784, 1047].forEach((f, k) => setTimeout(() => tone(f, 0.22, 'triangle', 0.1), k * 110)); }
@@ -166,16 +205,23 @@
 
     for (const f of st.foes) {
       f.ph += dt; f.x += f.vx * dt;
-      if (f.kind === 'moth') {
+      if (f.kind === 'spider') { f.y += (f.drop - f.y) * Math.min(1, 2.2 * dt); }
+      else if (f.kind === 'bird') { f.y += Math.sin(f.ph * 5) * 25 * dt; if (f.x - st.x < 160) f.y += ((-130) - f.y) * Math.min(1, 2 * dt); }
+      else if (f.kind === 'cat') {
+        if (!f.jumped && f.x - st.x < 130) { f.jumped = true; f.vy = -330; tone(660, 0.12, 'sine', 0.06, 990); }
+        if (f.jumped) { f.vy += 700 * dt; f.y = Math.min(-8, f.y + f.vy * dt); }
+      }
+      else if (f.kind === 'moth') {
         const dx = f.x - st.x;
         if (dx < 190 && dx > 0) f.y += ((-80) - f.y) * Math.min(1, 1.6 * dt); // swoops at his head
         else f.y += Math.sin(f.ph * 3) * 40 * dt;
       }
       // touch Pilo?
       const body = local(0, -70), d = Math.hypot(f.x - body.x, f.y - body.y);
-      if (f.hp > 0 && !st.done && d < 42 + f.r) {
-        f.hp = 0; hitPilo(-1, f.kind === 'mouse' ? R.mouseHit : R.mothHit);
-        if (st.inv <= 0.5) { /* lose a heart only when the hit is real */ }
+      if (f.hp > 0 && !st.done && st.down <= 0 && d < 42 + f.r) {
+        f.hp = -1;
+        if (f.kind === 'horse') { st.om -= 1.9; st.shake = 9; st.red = 1; tone(90, 0.3, 'sawtooth', 0.09, 60); } // a rocking horse shoves, it doesn't hang on
+        else cling(f);
       }
     }
     for (const b of st.bullets) {
@@ -183,10 +229,10 @@
       if (b.y > 0) b.life = 0;
       for (const f of st.foes) {
         if (f.hp <= 0 || b.life <= 0) continue;
-        if (Math.hypot(b.x - f.x, b.y - f.y) < f.r + 6) {
-          b.life = 0; f.hp--;
+        if (Math.hypot(b.x - f.x, b.y - f.y) < f.r * 1.4 + 6) {
+          b.life = 0; f.hp -= b.dmg || 1;
           if (f.hp <= 0) {
-            const val = f.kind === 'mouse' ? 3 : 2;
+            const val = f.pts;
             st.coins += val; st.kills++;
             st.pops.push({ x: f.x, y: f.y - 10, text: '+' + val, life: 0.9 });
             for (let i = 0; i < 10; i++) st.bits.push({ x: f.x, y: f.y, vx: rand(-160, 160), vy: rand(-240, 40), life: rand(0.3, 0.7), col: f.kind === 'moth' ? '#d8c9a6' : '#8a8a92' });
@@ -195,8 +241,22 @@
         }
       }
     }
+    // a cork can also knock a clinging animal off him (it still kicks him back, of course)
+    for (const b of st.bullets) {
+      if (b.life <= 0) continue;
+      for (let i = 0; i < st.cling.length; i++) {
+        const c = st.cling[i], p = local(c.lx, c.ly);
+        if (Math.hypot(b.x - p.x, b.y - p.y) < 20) {
+          b.life = 0; st.cling.splice(i, 1); st.coins += c.pts; st.kills++;
+          st.pops.push({ x: p.x, y: p.y - 10, text: '+' + c.pts, life: 0.9 });
+          for (let k = 0; k < 8; k++) st.bits.push({ x: p.x, y: p.y, vx: rand(-160, 160), vy: rand(-240, 40), life: rand(0.3, 0.7), col: '#d8c9a6' });
+          tone(988, 0.1, 'triangle', 0.08, 1480); hud(); break;
+        }
+      }
+    }
     st.bullets = st.bullets.filter(b => b.life > 0);
     st.foes = st.foes.filter(f => f.hp > 0 && f.x > st.x - piloX / s - 80);
+    for (const c of st.cling) c.ph += dt;
     for (const p of st.bits) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 600 * dt; p.life -= dt; }
     st.bits = st.bits.filter(p => p.life > 0);
     for (const p of st.pops) { p.y -= 40 * dt; p.life -= dt; }
@@ -205,14 +265,49 @@
 
   // ---------- drawing ----------
   function drawFoe(f, t) {
-    const x = sx(f.x), y = sy(f.y);
-    ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
-    if (f.kind === 'moth') {
-      const flap = Math.abs(Math.sin(t * 18 + f.ph)) * 0.8 + 0.2;
+    ctx.save(); ctx.translate(sx(f.x), sy(f.y)); ctx.scale(s * 1.5, s * 1.5); drawFoeShape(f.kind, t, f.ph, f); ctx.restore(); // critters drawn big enough to read on a phone
+  }
+  function drawFoeShape(kind, t, ph, f) {
+    f = f || { kind, ph, hp: 2, y: 0 };
+    if (kind === 'moth') {
+      const flap = Math.abs(Math.sin(t * 18 + ph)) * 0.8 + 0.2;
       ctx.fillStyle = '#e3d6b4'; ctx.strokeStyle = '#3a2a1a'; ctx.lineWidth = 1.6;
       for (const sd of [-1, 1]) { ctx.beginPath(); ctx.ellipse(sd * 9, -3, 12, 8 * flap, sd * 0.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
       ctx.fillStyle = '#7a5a3a'; ctx.beginPath(); ctx.ellipse(0, 0, 4, 9, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       ctx.fillStyle = '#ff5566'; ctx.beginPath(); ctx.arc(-2, -6, 1.6, 0, 7); ctx.arc(2, -6, 1.6, 0, 7); ctx.fill();
+    } else if (kind === 'bird') {
+      const flap = Math.sin(t * 22 + ph);
+      ctx.fillStyle = '#5a8fd0'; ctx.strokeStyle = '#1e2a3a'; ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.ellipse(0, 0, 11, 7, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(-2, -2); ctx.lineTo(8, -2 - 12 * flap); ctx.lineTo(10, 0); ctx.closePath(); ctx.fillStyle = '#7fb0e8'; ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#ffb347'; ctx.beginPath(); ctx.moveTo(-11, -1); ctx.lineTo(-17, 1); ctx.lineTo(-11, 3); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(-6, -2, 2.4, 0, 7); ctx.fill(); ctx.fillStyle = '#111'; ctx.beginPath(); ctx.arc(-6.5, -2, 1.2, 0, 7); ctx.fill();
+    } else if (kind === 'cat') {
+      const run = Math.sin(t * 16 + ph);
+      ctx.fillStyle = '#f0a050'; ctx.strokeStyle = '#4a2a10'; ctx.lineWidth = 1.8;
+      ctx.beginPath(); ctx.ellipse(2, -10, 16, 9, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      for (const lx of [-8, 10]) { ctx.beginPath(); ctx.moveTo(lx, -4); ctx.lineTo(lx + run * 4, 6); ctx.stroke(); }
+      ctx.beginPath(); ctx.arc(-14, -18, 8, 0, 7); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(-20, -22); ctx.lineTo(-19, -31); ctx.lineTo(-14, -25); ctx.moveTo(-10, -24); ctx.lineTo(-8, -32); ctx.lineTo(-6, -23); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#2a2a2a'; ctx.beginPath(); ctx.arc(-17, -19, 1.5, 0, 7); ctx.arc(-12, -19, 1.5, 0, 7); ctx.fill();
+      ctx.strokeStyle = '#4a2a10'; ctx.beginPath(); ctx.moveTo(18, -12); ctx.quadraticCurveTo(30, -30 + run * 4, 24, -34); ctx.stroke();
+    } else if (kind === 'horse') {
+      const rock = Math.sin(t * 4 + ph) * 0.22;
+      ctx.rotate(rock);
+      ctx.strokeStyle = '#4a2a10'; ctx.lineWidth = 3; ctx.fillStyle = '#b5482e';
+      ctx.beginPath(); ctx.moveTo(-34, 0); ctx.quadraticCurveTo(0, 10, 34, 0); ctx.stroke();
+      ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(-14, 3); ctx.lineTo(-12, -14); ctx.moveTo(14, 3); ctx.lineTo(12, -14); ctx.stroke();
+      ctx.beginPath(); ctx.ellipse(0, -20, 22, 9, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(-16, -24); ctx.lineTo(-26, -44); ctx.lineTo(-36, -42); ctx.lineTo(-30, -32); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#f2e2b8'; ctx.beginPath(); ctx.moveTo(-24, -44); ctx.lineTo(-14, -30); ctx.lineTo(-20, -28); ctx.fill();
+      ctx.fillStyle = '#111'; ctx.beginPath(); ctx.arc(-29, -39, 1.8, 0, 7); ctx.fill();
+      ctx.fillStyle = '#2f6fb5'; ctx.fillRect(-8, -30, 14, 6);
+    } else if (kind === 'spider') {
+      ctx.strokeStyle = 'rgba(240,240,240,.6)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(0, -12); ctx.lineTo(0, (-360 - f.y)); ctx.stroke();
+      ctx.strokeStyle = '#1e1a18'; ctx.lineWidth = 2;
+      for (let k = 0; k < 4; k++) for (const sd of [-1, 1]) { const a = (k - 1.5) * 0.45 + Math.sin(t * 10 + k) * 0.1; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(sd * 14 * Math.cos(a), 10 * Math.sin(a) - 2); ctx.lineTo(sd * 20 * Math.cos(a), 10 * Math.sin(a) + 8); ctx.stroke(); }
+      ctx.fillStyle = '#3a2a2a'; ctx.beginPath(); ctx.ellipse(0, 0, 10, 12, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#ff5566'; ctx.beginPath(); ctx.arc(-3, -6, 1.8, 0, 7); ctx.arc(3, -6, 1.8, 0, 7); ctx.fill();
     } else {
       // wind-up toy mouse
       ctx.fillStyle = '#9aa0a8'; ctx.strokeStyle = '#2a2a2e'; ctx.lineWidth = 1.8;
@@ -224,7 +319,6 @@
       ctx.strokeStyle = '#2a2a2e'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(18, 0); ctx.quadraticCurveTo(28, -8, 32, 2); ctx.stroke();
       if (f.hp === 1) { ctx.strokeStyle = '#ff5566'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(-4, -8); ctx.lineTo(2, -2); ctx.stroke(); }
     }
-    ctx.restore();
   }
   function drawPilo(t) {
     const blink = st.inv > 0 && Math.floor(st.t * 12) % 2 === 0;
@@ -239,6 +333,8 @@
     root.Pilo.draw(ctx, { mat: opts.mat && opts.mat(), mood, time: t, fx: 1, coreColor: col, levelColor: col, bubble: -(st.th / DEG) / R.fail,
       armSwing: clamp(-(st.th / DEG) / 10, -1.2, 1.2), propAngle: t * 14, bob: Math.sin(t * 9) * 1.5, look: 1 });
     ctx.restore();
+    // animals hanging on to him
+    for (const c of st.cling) { ctx.save(); ctx.translate(c.lx, c.ly); ctx.rotate(Math.sin(c.ph * 6) * 0.25 - st.th); ctx.scale(1.15, 1.15); drawFoeShape(c.kind, t, c.ph); ctx.restore(); }
     // cork gun in the right hand, aimed at the last shot
     ctx.save(); ctx.translate(GUN.x, GUN.y); ctx.rotate(st.aim - st.th);
     ctx.fillStyle = '#c9a24a'; ctx.strokeStyle = '#3a2a1a'; ctx.lineWidth = 2;
@@ -256,7 +352,8 @@
     for (const b of st.bumps) {
       const x = sx(b.x); if (x < -60 || x > W + 60) continue;
       ctx.fillStyle = '#6b4526'; ctx.strokeStyle = '#2a1a0c'; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.roundRect(x - 26 * s, floorY - 8 * s, 52 * s, 8 * s, 3); ctx.fill(); ctx.stroke();
+      const bh = b.big ? 14 : 8, bw = b.big ? 70 : 52;
+      ctx.beginPath(); ctx.roundRect(x - bw / 2 * s, floorY - bh * s, bw * s, bh * s, 3); ctx.fill(); ctx.stroke();
     }
     // finish flag
     const fx = sx(R.length);
@@ -279,18 +376,35 @@
   // ---------- HUD + flow ----------
   function hud() {
     if (!st) return;
-    $('ride-hearts').textContent = '❤'.repeat(Math.max(0, st.hearts)) + '♡'.repeat(Math.max(0, R.hearts - st.hearts));
+    const n = st.cling.length;
+    $('ride-hearts').innerHTML = Array.from({ length: R.maxCling }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('');
     $('ride-coins').textContent = st.coins;
   }
   function finish() {
     const won = st.done === 'won';
-    const stars = won ? 1 + (st.hearts >= 2 ? 1 : 0) + (st.hearts >= 3 ? 1 : 0) : 0;
+    const stars = won ? 1 + (st.kills >= 25 ? 1 : 0) + (st.cling.length === 0 ? 1 : 0) : 0;
     const bonus = won ? 15 + 10 * stars : 0, total = st.coins + bonus;
     if (opts.addCoins && total) opts.addCoins(total);
     $('ride-end-title').textContent = T(won ? 'ride.won' : 'ride.lost');
+    $('ride-end').querySelector('.card').className = 'card ' + (won ? 'win' : 'lose');
     $('ride-end-stars').innerHTML = won ? [0, 1, 2].map(i => `<span class="${i < stars ? '' : 'off'}">★</span>`).join('') : '';
+    $('ride-end-title').textContent = won ? T('ride.won') : T(st.over === 'cling' ? 'ride.lostCling' : 'ride.lost');
     $('ride-end-text').textContent = T('ride.result', { k: st.kills, c: total, d: Math.round(Math.min(1, st.x / R.length) * 100) });
+    renderGunShop();
     $('ride-end').hidden = false;
+  }
+  function renderGunShop() {
+    const box = $('ride-guns'); box.innerHTML = '';
+    const lv = (opts.weapons && opts.weapons()) || {}, coins = opts.coins ? opts.coins() : 0;
+    for (const k of Object.keys(R.weapons)) {
+      const cur = lv[k] || 0, next = R.weapons[k].cost[cur + 1];
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'gun';
+      b.innerHTML = `<b>${T('gun.' + k)}</b><span class="dots">${[1, 2, 3].map(i => `<i class="${i <= cur ? 'on' : ''}"></i>`).join('')}</span><span class="pr">${next ? '<span class="coin"></span>' + next : T('shop.max')}</span>`;
+      b.disabled = !next || coins < next;
+      b.addEventListener('click', () => { if (opts.buyWeapon && opts.buyWeapon(k, next)) { tone(784, 0.15, 'triangle', 0.1); setTimeout(() => tone(1175, 0.2, 'triangle', 0.1), 90); renderGunShop(); } });
+      box.appendChild(b);
+    }
+    $('ride-wallet').textContent = coins;
   }
   function frame(now) {
     raf = requestAnimationFrame(frame);

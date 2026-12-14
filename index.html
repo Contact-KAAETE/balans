@@ -138,12 +138,12 @@
     <canvas id="ride-canvas"></canvas>
     <div class="danger" id="ride-danger"></div>
     <div class="ride-hud">
-      <div class="panel"><div class="kicker" data-i18n="ride.title">DE RIT · ZOLDER</div><div class="ride-hearts" id="ride-hearts"></div></div>
+      <div class="panel"><div class="kicker" data-i18n="ride.title">DE RIT · ZOLDER</div><div class="ride-hearts" id="ride-hearts" title=""></div></div>
       <div class="ride-progress"><i id="ride-prog"></i></div>
       <div class="panel coins"><div class="kicker" data-i18n="hud.coins">MUNTEN</div><div class="value"><span class="coin"></span><span id="ride-coins">0</span></div></div>
       <button class="panel gear" id="ride-exit" type="button" aria-label="Stop">✕</button>
     </div>
-    <div class="ride-hint" data-i18n="ride.hint">Houd ◀ ▶ vast om te balanceren · tik in beeld om te schieten</div>
+    <div class="ride-hint" data-i18n="ride.hint">Houd ◀ ▶ vast om te balanceren · tik om te schieten · schiet diertjes van Pilo af</div>
     <button class="pad ride-pad" id="ride-pad-l" type="button" data-i18n-aria="hud.left" aria-label="Links">◀</button>
     <button class="pad ride-pad" id="ride-pad-r" type="button" data-i18n-aria="hud.right" aria-label="Rechts">▶</button>
     <div class="overlay" id="ride-end" hidden>
@@ -151,6 +151,8 @@
         <h1 id="ride-end-title"></h1>
         <div class="stars" id="ride-end-stars"></div>
         <p id="ride-end-text"></p>
+        <div class="kicker"><span data-i18n="gun.title">KURKENSCHIETER UPGRADEN</span> · <span class="coin"></span><span id="ride-wallet">0</span></div>
+        <div class="ride-guns" id="ride-guns"></div>
         <div class="ov-actions">
           <button class="btn ghost" id="ride-back" type="button" data-i18n="ride.back">Terug</button>
           <button class="btn go" id="ride-again" type="button" data-i18n="ride.again">Nog een keer</button>

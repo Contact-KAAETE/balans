@@ -1127,7 +1127,9 @@
     // Play = de rit (shooter prototype in the attic, Martin 2026-12-14). The balance rooms stay on the Level plate.
     $('intro-play').addEventListener('click', e => {
       e.stopPropagation(); audio(); tryLockLandscape();
-      Ride.start({ mat: () => mat, muted: () => muted, addCoins: n => { save.coins += n; persist(); updateCoins(true); }, onExit: () => { box.hidden = false; label(); } });
+      Ride.start({ mat: () => mat, muted: () => muted, addCoins: n => { save.coins += n; persist(); updateCoins(true); }, onExit: () => { box.hidden = false; label(); },
+        coins: () => save.coins, weapons: () => (save.weapons = save.weapons || {}),
+        buyWeapon: (k, price) => { if (save.coins < price) return false; save.coins -= price; save.weapons = save.weapons || {}; save.weapons[k] = (save.weapons[k] || 0) + 1; persist(); updateCoins(true); return true; } });
     });
     $('start-lv').addEventListener('click', e => { e.stopPropagation(); leave(); }, true);
     $('start-up').addEventListener('click', e => { e.stopPropagation(); leave(); openShop(); });
