@@ -56,6 +56,7 @@
     if (imgs) return;
     imgs = {};
     for (const l of ['bg', 'mid', 'floor']) { const im = new Image(); im.src = `img/bg/zolder-${l}.webp`; imgs[l] = im; }
+    for (const l of ['moth', 'mouse', 'horse', 'bird', 'cat', 'spider', 'cork', 'gun1', 'gun2', 'gun3', 'gun4']) { const im = new Image(); im.src = `img/ride/${l}.webp`; imgs[l] = im; }
   }
   const ready = im => im && im.complete && im.naturalWidth > 0;
   function drawRoom(camX) {
@@ -140,6 +141,12 @@
     pop(); tone(220, 0.08, 'square', 0.04, 140);
   }
 
+  // which of Martin's 4 cork guns he carries: it gets fancier as the weapon upgrades add up
+  function gunTier() {
+    const lv = (opts.weapons && opts.weapons()) || {}; let n = 0;
+    for (const k in R.weapons) n += Math.min(3, lv[k] || 0);
+    return n >= 8 ? 4 : n >= 4 ? 3 : n >= 1 ? 2 : 1;
+  }
   function gun() {
     const lv = (opts.weapons && opts.weapons()) || {}, out = {};
     for (const k in R.weapons) out[k] = R.weapons[k].val[Math.min(3, lv[k] || 0)];
@@ -204,6 +211,7 @@
     } else $('ride-danger').style.opacity = 0;
 
     for (const f of st.foes) {
+      if (f.flashT > 0) f.flashT -= dt;
       f.ph += dt; f.x += f.vx * dt;
       if (f.kind === 'spider') { f.y += (f.drop - f.y) * Math.min(1, 2.2 * dt); }
       else if (f.kind === 'bird') { f.y += Math.sin(f.ph * 5) * 25 * dt; if (f.x - st.x < 160) f.y += ((-130) - f.y) * Math.min(1, 2 * dt); }
@@ -230,7 +238,7 @@
       for (const f of st.foes) {
         if (f.hp <= 0 || b.life <= 0) continue;
         if (Math.hypot(b.x - f.x, b.y - f.y) < f.r * 1.4 + 6) {
-          b.life = 0; f.hp -= b.dmg || 1;
+          b.life = 0; f.hp -= b.dmg || 1; f.flashT = 0.12;
           if (f.hp <= 0) {
             const val = f.pts;
             st.coins += val; st.kills++;
@@ -267,8 +275,27 @@
   function drawFoe(f, t) {
     ctx.save(); ctx.translate(sx(f.x), sy(f.y)); ctx.scale(s * 1.5, s * 1.5); drawFoeShape(f.kind, t, f.ph, f); ctx.restore(); // critters drawn big enough to read on a phone
   }
+  // Martin's drawings (all face left, towards Pilo): width in critter units, how far below the origin the bottom sits
+  const SPRITE = { moth: { w: 44, cy: 0 }, mouse: { w: 46, bottom: 5 }, horse: { w: 84, bottom: 8 }, bird: { w: 42, cy: 0 }, cat: { w: 52, bottom: 7 }, spider: { w: 34, cy: 2 } };
+  function drawSprite(kind, t, ph, f) {
+    const im = imgs[kind], sp = SPRITE[kind];
+    if (!sp || !ready(im)) return false;
+    const w = sp.w, h = w * im.naturalHeight / im.naturalWidth;
+    ctx.save();
+    if (kind === 'spider') { ctx.strokeStyle = 'rgba(240,240,240,.6)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(0, -h * 0.3); ctx.lineTo(0, (-360 - f.y)); ctx.stroke(); }
+    if (kind === 'horse') ctx.rotate(Math.sin(t * 4 + ph) * 0.18);
+    if (kind === 'moth') { const fl = Math.abs(Math.sin(t * 18 + ph)); ctx.scale(1, 0.8 + 0.2 * fl); }
+    if (kind === 'bird') { ctx.rotate(Math.sin(t * 22 + ph) * 0.08); ctx.scale(1, 0.9 + 0.1 * Math.abs(Math.sin(t * 22 + ph))); }
+    if (kind === 'mouse' || kind === 'cat') ctx.translate(0, -Math.abs(Math.sin(t * 16 + ph)) * 1.5);
+    const y0 = sp.bottom != null ? sp.bottom - h : sp.cy - h / 2;
+    if (f.flashT > 0) ctx.filter = 'brightness(2)';
+    ctx.drawImage(im, -w / 2, y0, w, h);
+    ctx.restore();
+    return true;
+  }
   function drawFoeShape(kind, t, ph, f) {
     f = f || { kind, ph, hp: 2, y: 0 };
+    if (drawSprite(kind, t, ph, f)) return;
     if (kind === 'moth') {
       const flap = Math.abs(Math.sin(t * 18 + ph)) * 0.8 + 0.2;
       ctx.fillStyle = '#e3d6b4'; ctx.strokeStyle = '#3a2a1a'; ctx.lineWidth = 1.6;
@@ -337,11 +364,21 @@
     for (const c of st.cling) { ctx.save(); ctx.translate(c.lx, c.ly); ctx.rotate(Math.sin(c.ph * 6) * 0.25 - st.th); ctx.scale(1.15, 1.15); drawFoeShape(c.kind, t, c.ph); ctx.restore(); }
     // cork gun in the right hand, aimed at the last shot
     ctx.save(); ctx.translate(GUN.x, GUN.y); ctx.rotate(st.aim - st.th);
+    const gim = imgs['gun' + gunTier()];
+    if (ready(gim)) {
+      const gw = 46, gh = gw * gim.naturalHeight / gim.naturalWidth;
+      ctx.shadowColor = 'rgba(20,10,0,.85)'; ctx.shadowBlur = 5;
+      ctx.drawImage(gim, -gw * 0.22, -gh * 0.3, gw, gh); // grip in his hand, barrel forward
+      ctx.shadowBlur = 0;
+      if (st.flash > 0) { ctx.fillStyle = '#fff3b0'; ctx.beginPath(); ctx.arc(gw * 0.8, 0, 9, 0, 7); ctx.fill(); }
+      ctx.restore();
+    } else {
     ctx.fillStyle = '#c9a24a'; ctx.strokeStyle = '#3a2a1a'; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.roundRect(-6, -5, 30, 10, 4); ctx.fill(); ctx.stroke();
     ctx.fillStyle = '#7a4a24'; ctx.beginPath(); ctx.roundRect(-4, 3, 8, 12, 3); ctx.fill(); ctx.stroke();
     if (st.flash > 0) { ctx.fillStyle = '#fff3b0'; ctx.beginPath(); ctx.arc(28, 0, 9, 0, 7); ctx.fill(); }
     ctx.restore();
+    }
     ctx.restore();
   }
   function render(t) {
@@ -364,7 +401,11 @@
     for (const f of st.foes) drawFoe(f, t);
     drawPilo(t);
     ctx.fillStyle = '#e8c88a'; ctx.strokeStyle = '#5a3a1a'; ctx.lineWidth = 1.5;
-    for (const b of st.bullets) { ctx.beginPath(); ctx.arc(sx(b.x), sy(b.y), 4.5 * s, 0, 7); ctx.fill(); ctx.stroke(); }
+    const cim = imgs.cork;
+    for (const b of st.bullets) {
+      if (ready(cim)) { const cw = 18 * s, ch = cw * cim.naturalHeight / cim.naturalWidth; ctx.save(); ctx.translate(sx(b.x), sy(b.y)); ctx.rotate(Math.atan2(b.vy, b.vx)); ctx.drawImage(cim, -cw * 0.75, -ch / 2, cw, ch); ctx.restore(); }
+      else { ctx.beginPath(); ctx.arc(sx(b.x), sy(b.y), 4.5 * s, 0, 7); ctx.fill(); ctx.stroke(); }
+    }
     for (const p of st.bits) { ctx.globalAlpha = clamp(p.life * 2, 0, 1); ctx.fillStyle = p.col; ctx.fillRect(sx(p.x) - 3, sy(p.y) - 3, 6, 6); }
     ctx.globalAlpha = 1;
     ctx.font = '900 20px system-ui'; ctx.textAlign = 'center';
