@@ -1124,10 +1124,15 @@
       $('start-end-best').textContent = endlessOpen() ? T('endless.best', { s: ((save.endless || {}).best || 0).toFixed(1).replace('.', ',') }) : T('endless.locked');
     };
     label(); I18N.onChange(label); window.__startLabel = label;
-    $('intro-play').addEventListener('click', e => { e.stopPropagation(); leave(); });
+    // Play = de rit (shooter prototype in the attic, Martin 2026-12-14). The balance rooms stay on the Level plate.
+    $('intro-play').addEventListener('click', e => {
+      e.stopPropagation(); audio(); tryLockLandscape();
+      Ride.start({ mat: () => mat, muted: () => muted, addCoins: n => { save.coins += n; persist(); updateCoins(true); }, onExit: () => { box.hidden = false; label(); } });
+    });
+    $('start-lv').addEventListener('click', e => { e.stopPropagation(); leave(); }, true);
     $('start-up').addEventListener('click', e => { e.stopPropagation(); leave(); openShop(); });
     $('start-end').addEventListener('click', e => { e.stopPropagation(); if (!endlessOpen()) { sfx.deny(); return; } leave(); startEndless(); });
-    $('start-lv').addEventListener('click', e => { e.stopPropagation(); leave(); openShop(); setTimeout(() => $('shop-levels').scrollIntoView({ block: 'nearest' }), 50); });
+
     $('intro-opt').addEventListener('click', e => { e.stopPropagation(); openOptions(); });
     const v = $('intro-video');
     const endPromo = () => { v.pause(); $('promo').hidden = true; };

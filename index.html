@@ -134,6 +134,31 @@
     <button class="plate gear" id="intro-opt" type="button" data-i18n-aria="start.options" aria-label="Opties"></button>
   </div>
 
+  <div class="ride" id="ride" hidden>
+    <canvas id="ride-canvas"></canvas>
+    <div class="danger" id="ride-danger"></div>
+    <div class="ride-hud">
+      <div class="panel"><div class="kicker" data-i18n="ride.title">DE RIT · ZOLDER</div><div class="ride-hearts" id="ride-hearts"></div></div>
+      <div class="ride-progress"><i id="ride-prog"></i></div>
+      <div class="panel coins"><div class="kicker" data-i18n="hud.coins">MUNTEN</div><div class="value"><span class="coin"></span><span id="ride-coins">0</span></div></div>
+      <button class="panel gear" id="ride-exit" type="button" aria-label="Stop">✕</button>
+    </div>
+    <div class="ride-hint" data-i18n="ride.hint">Houd ◀ ▶ vast om te balanceren · tik in beeld om te schieten</div>
+    <button class="pad ride-pad" id="ride-pad-l" type="button" data-i18n-aria="hud.left" aria-label="Links">◀</button>
+    <button class="pad ride-pad" id="ride-pad-r" type="button" data-i18n-aria="hud.right" aria-label="Rechts">▶</button>
+    <div class="overlay" id="ride-end" hidden>
+      <div class="card win">
+        <h1 id="ride-end-title"></h1>
+        <div class="stars" id="ride-end-stars"></div>
+        <p id="ride-end-text"></p>
+        <div class="ov-actions">
+          <button class="btn ghost" id="ride-back" type="button" data-i18n="ride.back">Terug</button>
+          <button class="btn go" id="ride-again" type="button" data-i18n="ride.again">Nog een keer</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div class="promo" id="promo" hidden>
     <video id="intro-video" src="video/intro.mp4" playsinline preload="none"></video>
     <button class="btn ghost promo-skip" id="promo-skip" type="button" data-i18n="intro.skip">Overslaan</button>
@@ -166,6 +191,7 @@
   <script src="js/sim.js"></script>
   <script src="js/pilo.js"></script>
   <script src="js/archery.js"></script>
+  <script src="js/ride.js"></script>
   <script src="js/game.js"></script>
 </body>
 </html>
