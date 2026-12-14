@@ -93,8 +93,18 @@
       x: 0, th: 0, om: 0, input: 0, ctrl: 0, t: 0, scale: 1, target: 1,
       cling: [], coins: 0, kills: 0, shots: 0, inv: 0, down: 0, cool: 0,
       aim: -0.15, flash: 0, shake: 0, red: 0,
-      bullets: [], foes: [], bits: [], pops: [], bumps: [], nextFoe: 2.2, done: '', doneAt: 0,
+      bullets: [], foes: [], bits: [], pops: [], bumps: [], patches: [], nextFoe: 2.2, done: '', doneAt: 0, slipT: 0, spin: 0,
     };
+    // equipped wheel + hat, and the balance parts from the shop (tiers 0-3)
+    st.gear = (opts.gear && opts.gear()) || {};
+    st.fx = root.Gear ? root.Gear.effects(st.gear) : { bump: 1, wobble: 1, oil: 1, water: 1, metal: 0, recoil: 1, assist: 1, speed: 1, flyers: 1, bullet: 1, drop: 1, coins: 1, clingMass: 1, finish: 1 };
+    const up = (opts.upgrades && opts.upgrades()) || {}, tier = k => Math.min(3, up[k] || 0);
+    st.pf = { ctrl: 1 + 0.08 * tier('counterweight'), cling: 1 - 0.07 * tier('arm'), damp: 1 + 0.1 * tier('joint'), bump: 1 - 0.12 * tier('foot'), wobble: 1 - 0.12 * tier('aero'), assist: 1 + 0.15 * tier('core') };
+    // ground patches in the attic: oil spots, puddles under the leaky roof, metal plates. Each wheel likes a different one.
+    for (let x = 1000; x < R.length - 300; x += rand(560, 860)) {
+      const kind = ['oil', 'water', 'metal'][Math.floor(Math.random() * 3)];
+      st.patches.push({ x0: x, x1: x + rand(130, 210), kind });
+    }
     // loose planks on the floor: each one jolts him
     for (let x = 450; x < R.length - 200; x += rand(560, 760) * (1 - 0.45 * x / R.length)) st.bumps.push({ x, hit: false, big: x > R.length * 0.5 && Math.random() < 0.4 });
     hud();
@@ -110,12 +120,12 @@
     } else if (prog > 0.35 && r < 0.24) {
       st.foes.push({ kind: 'cat', x: ahead, y: -8, vx: -rand(70, 95), vy: 0, ph: 0, hp: 3, r: 18, pts: 6, mass: 0.8, jumped: false });
     } else if (prog > 0.12 && r < 0.36) {
-      st.foes.push({ kind: 'bird', x: ahead, y: rand(-215, -150), vx: -rand(85, 120), ph: rand(0, 6), hp: 1, r: 15, pts: 3, mass: 0.2 });
+      st.foes.push({ kind: 'bird', x: ahead, y: rand(-215, -150), vx: -rand(85, 120) * st.fx.flyers, ph: rand(0, 6), hp: 1, r: 15, pts: 3, mass: 0.2 });
     } else if (prog > 0.45 && r < 0.5) {
       // spider drops from the rafters on a thread
       st.foes.push({ kind: 'spider', x: ahead + rand(40, 160), y: -330, vx: 0, ph: 0, hp: 2, r: 15, drop: rand(-150, -100), pts: 4, mass: 0.45 });
     } else if (r < 0.6 - 0.1 * prog) {
-      st.foes.push({ kind: 'moth', x: ahead, y: rand(-190, -95), vx: -rand(25, 45) - 30 * prog, ph: rand(0, 6), hp: 1, r: 17, pts: 2, mass: 0.25 });
+      st.foes.push({ kind: 'moth', x: ahead, y: rand(-190, -95), vx: (-rand(25, 45) - 30 * prog) * st.fx.flyers, ph: rand(0, 6), hp: 1, r: 17, pts: 2, mass: 0.25 });
     } else {
       st.foes.push({ kind: 'mouse', x: ahead, y: -9, vx: -rand(40, 70) - 45 * prog, ph: 0, hp: 2, r: 15, pts: 3, mass: 0.55 });
     }
@@ -133,10 +143,10 @@
     st.aim = a; st.cool = w.rate; st.shots++; st.flash = 0.08;
     for (let k = 0; k < w.spread; k++) {
       const aa = a + (k - (w.spread - 1) / 2) * 0.09;
-      st.bullets.push({ x: g.x, y: g.y, vx: Math.cos(aa) * R.bullet + R.speed, vy: Math.sin(aa) * R.bullet, life: 1.4, dmg: w.power });
+      st.bullets.push({ x: g.x, y: g.y, vx: Math.cos(aa) * R.bullet * st.fx.bullet + R.speed, vy: Math.sin(aa) * R.bullet * st.fx.bullet, life: 1.4, dmg: w.power });
     }
     // recoil: the kick pushes him away from where he shoots
-    st.om -= Math.cos(a) * R.recoil * w.damper * (1 + 0.15 * (w.spread - 1)) * (1 + 0.4 * Math.abs(Math.sin(a)));
+    st.om -= Math.cos(a) * R.recoil * w.damper * st.fx.recoil * (1 + 0.15 * (w.spread - 1)) * (1 + 0.4 * Math.abs(Math.sin(a)));
     st.shake = Math.max(st.shake, 2);
     pop(); tone(220, 0.08, 'square', 0.04, 140);
   }
@@ -184,21 +194,29 @@
       if (st.down <= 0 && !st.done) { st.th = 0; st.om = 0; st.inv = R.invuln; st.target = 1; }
     } else if (!st.done) {
       // move on
-      st.x += R.speed * dt;
+      st.x += R.speed * st.fx.speed * dt; st.spin = st.x / 11;
+      const fx = st.fx, pf = st.pf;
+      const patch = st.patches.find(p => st.x >= p.x0 && st.x <= p.x1);
+      const onMetal = patch && patch.kind === 'metal' && fx.metal;
+      if (patch && (patch.kind === 'oil' || patch.kind === 'water')) {
+        st.slipT -= dt;
+        if (st.slipT <= 0) { st.slipT = rand(0.22, 0.42); const k = fx[patch.kind]; if (k > 0) { st.om += rand(-1, 1) * 0.42 * k; st.shake = Math.max(st.shake, 2 * k); } }
+      }
       // balance
       st.ctrl += (st.input - st.ctrl) * Math.min(1, R.slew * dt);
       const lean = Math.abs(st.th) / (R.fail * DEG);
       let G = R.mass * Math.sin(st.th) * (1 + R.tip * Math.min(1, lean));
       const c0 = Math.cos(st.th), s0 = Math.sin(st.th);
-      for (const c of st.cling) G += c.mass * 1.6 * (c.lx * c0 - c.ly * s0); // clinging animals pull him over
+      for (const c of st.cling) G += c.mass * 1.6 * fx.clingMass * pf.cling * (c.lx * c0 - c.ly * s0); // clinging animals pull him over
       // he wobbles more the further he gets (uneven attic floor)
-      G += Math.sin(st.t * 1.7) * 18 * (st.x / R.length);
-      const gy = clamp(-(R.kp * st.th + R.kd * st.om), -R.assist, R.assist);
-      const acc = (G + st.ctrl * R.ctrl + gy - R.damp * st.om) / R.I;
+      G += Math.sin(st.t * 1.7) * 18 * (st.x / R.length) * fx.wobble * pf.wobble * (onMetal ? 0.2 : 1);
+      const am = R.assist * fx.assist * pf.assist * (onMetal ? 1.6 : 1);
+      const gy = clamp(-(R.kp * st.th + R.kd * st.om), -am, am);
+      const acc = (G + st.ctrl * R.ctrl * pf.ctrl + gy - R.damp * pf.damp * st.om) / R.I;
       st.om += acc * dt; st.th += st.om * dt;
       if (Math.abs(st.th) > R.fail * DEG) fall();
       // planks
-      for (const b of st.bumps) if (!b.hit && st.x >= b.x) { b.hit = true; st.om += (Math.random() < 0.5 ? -1 : 1) * R.bump * (b.big ? 1.5 : 1); st.shake = b.big ? 7 : 4; tone(b.big ? 100 : 140, 0.14, 'triangle', 0.09); }
+      for (const b of st.bumps) if (!b.hit && st.x >= b.x) { b.hit = true; st.om += (Math.random() < 0.5 ? -1 : 1) * R.bump * (b.big ? 1.5 : 1) * st.fx.bump * st.pf.bump * (onMetal ? 0.2 : 1); st.shake = b.big ? 7 : 4; tone(b.big ? 100 : 140, 0.14, 'triangle', 0.09); }
       // enemies
       st.nextFoe -= dt; if (st.nextFoe <= 0 && st.x < R.length - 250) spawn();
       if (st.x >= R.length) { st.done = 'won'; st.doneAt = st.t; [523, 659, 784, 1047].forEach((f, k) => setTimeout(() => tone(f, 0.22, 'triangle', 0.1), k * 110)); }
@@ -233,14 +251,14 @@
       }
     }
     for (const b of st.bullets) {
-      b.x += b.vx * dt; b.y += b.vy * dt; b.vy += 260 * dt; b.life -= dt;
+      b.x += b.vx * dt; b.y += b.vy * dt; b.vy += 260 * st.fx.drop * dt; b.life -= dt;
       if (b.y > 0) b.life = 0;
       for (const f of st.foes) {
         if (f.hp <= 0 || b.life <= 0) continue;
         if (Math.hypot(b.x - f.x, b.y - f.y) < f.r * 1.4 + 6) {
           b.life = 0; f.hp -= b.dmg || 1; f.flashT = 0.12;
           if (f.hp <= 0) {
-            const val = f.pts;
+            const val = Math.round(f.pts * st.fx.coins);
             st.coins += val; st.kills++;
             st.pops.push({ x: f.x, y: f.y - 10, text: '+' + val, life: 0.9 });
             for (let i = 0; i < 10; i++) st.bits.push({ x: f.x, y: f.y, vx: rand(-160, 160), vy: rand(-240, 40), life: rand(0.3, 0.7), col: f.kind === 'moth' ? '#d8c9a6' : '#8a8a92' });
@@ -255,8 +273,9 @@
       for (let i = 0; i < st.cling.length; i++) {
         const c = st.cling[i], p = local(c.lx, c.ly);
         if (Math.hypot(b.x - p.x, b.y - p.y) < 20) {
-          b.life = 0; st.cling.splice(i, 1); st.coins += c.pts; st.kills++;
-          st.pops.push({ x: p.x, y: p.y - 10, text: '+' + c.pts, life: 0.9 });
+          const val = Math.round(c.pts * st.fx.coins);
+          b.life = 0; st.cling.splice(i, 1); st.coins += val; st.kills++;
+          st.pops.push({ x: p.x, y: p.y - 10, text: '+' + val, life: 0.9 });
           for (let k = 0; k < 8; k++) st.bits.push({ x: p.x, y: p.y, vx: rand(-160, 160), vy: rand(-240, 40), life: rand(0.3, 0.7), col: '#d8c9a6' });
           tone(988, 0.1, 'triangle', 0.08, 1480); hud(); break;
         }
@@ -357,8 +376,10 @@
     const SC = (root.BalansSim || {}).SCALE || ['#39ff88'];
     const col = SC[Math.min(SC.length - 1, Math.round(lean * (SC.length - 1)))];
     ctx.save(); ctx.translate(0, -FOOT);
+    const bob = Math.sin(t * 9) * 1.5, hatOn = !!(st.gear && st.gear.hat);
     root.Pilo.draw(ctx, { mat: opts.mat && opts.mat(), mood, time: t, fx: 1, coreColor: col, levelColor: col, bubble: -(st.th / DEG) / R.fail,
-      armSwing: clamp(-(st.th / DEG) / 10, -1.2, 1.2), propAngle: t * 14, bob: Math.sin(t * 9) * 1.5, look: 1 });
+      armSwing: clamp(-(st.th / DEG) / 10, -1.2, 1.2), propAngle: t * 14, bob, look: 1, spin: st.spin, noProp: hatOn });
+    if (root.Gear) root.Gear.draw(ctx, st.gear, { spin: st.spin, bob });
     ctx.restore();
     // animals hanging on to him
     for (const c of st.cling) { ctx.save(); ctx.translate(c.lx, c.ly); ctx.rotate(Math.sin(c.ph * 6) * 0.25 - st.th); ctx.scale(1.15, 1.15); drawFoeShape(c.kind, t, c.ph); ctx.restore(); }
@@ -385,6 +406,22 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const sh = st.shake; ctx.translate(rand(-sh, sh), rand(-sh, sh));
     drawRoom(st.x);
+    // ground patches
+    for (const p of st.patches) {
+      const x0 = sx(p.x0), x1 = sx(p.x1); if (x1 < -20 || x0 > W + 20) continue;
+      const cx = (x0 + x1) / 2, rx = (x1 - x0) / 2;
+      if (p.kind === 'metal') {
+        ctx.fillStyle = '#8d939b'; ctx.strokeStyle = '#3c4148'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.roundRect(x0, floorY - 5 * s, x1 - x0, 7 * s, 2); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#d7dce2'; for (let x = x0 + 8; x < x1 - 4; x += 22 * s) { ctx.beginPath(); ctx.arc(x, floorY - 1.5 * s, 1.6 * s, 0, 7); ctx.fill(); }
+      } else {
+        ctx.fillStyle = p.kind === 'oil' ? 'rgba(18,14,22,.82)' : 'rgba(110,170,220,.55)';
+        ctx.beginPath(); ctx.ellipse(cx, floorY + 2 * s, rx, 6 * s, 0, 0, 7); ctx.fill();
+        ctx.fillStyle = p.kind === 'oil' ? 'rgba(160,120,255,.35)' : 'rgba(230,245,255,.6)';
+        ctx.beginPath(); ctx.ellipse(cx - rx * 0.3, floorY, rx * 0.35, 1.6 * s, 0, 0, 7); ctx.fill();
+        if (p.kind === 'water') { const dy = ((st.t * 260) % 300) * s; ctx.fillStyle = 'rgba(150,200,240,.8)'; ctx.beginPath(); ctx.ellipse(cx + rx * 0.2, floorY - 300 * s + dy, 2 * s, 4 * s, 0, 0, 7); ctx.fill(); }
+      }
+    }
     // planks
     for (const b of st.bumps) {
       const x = sx(b.x); if (x < -60 || x > W + 60) continue;
@@ -424,28 +461,15 @@
   function finish() {
     const won = st.done === 'won';
     const stars = won ? 1 + (st.kills >= 25 ? 1 : 0) + (st.cling.length === 0 ? 1 : 0) : 0;
-    const bonus = won ? 15 + 10 * stars : 0, total = st.coins + bonus;
+    const bonus = won ? (15 + 10 * stars) * st.fx.finish : 0, total = st.coins + bonus;
     if (opts.addCoins && total) opts.addCoins(total);
     $('ride-end-title').textContent = T(won ? 'ride.won' : 'ride.lost');
     $('ride-end').querySelector('.card').className = 'card ' + (won ? 'win' : 'lose');
     $('ride-end-stars').innerHTML = won ? [0, 1, 2].map(i => `<span class="${i < stars ? '' : 'off'}">★</span>`).join('') : '';
     $('ride-end-title').textContent = won ? T('ride.won') : T(st.over === 'cling' ? 'ride.lostCling' : 'ride.lost');
     $('ride-end-text').textContent = T('ride.result', { k: st.kills, c: total, d: Math.round(Math.min(1, st.x / R.length) * 100) });
-    renderGunShop();
+    $('ride-wallet').textContent = opts.coins ? opts.coins() : 0;
     $('ride-end').hidden = false;
-  }
-  function renderGunShop() {
-    const box = $('ride-guns'); box.innerHTML = '';
-    const lv = (opts.weapons && opts.weapons()) || {}, coins = opts.coins ? opts.coins() : 0;
-    for (const k of Object.keys(R.weapons)) {
-      const cur = lv[k] || 0, next = R.weapons[k].cost[cur + 1];
-      const b = document.createElement('button'); b.type = 'button'; b.className = 'gun';
-      b.innerHTML = `<b>${T('gun.' + k)}</b><span class="dots">${[1, 2, 3].map(i => `<i class="${i <= cur ? 'on' : ''}"></i>`).join('')}</span><span class="pr">${next ? '<span class="coin"></span>' + next : T('shop.max')}</span>`;
-      b.disabled = !next || coins < next;
-      b.addEventListener('click', () => { if (opts.buyWeapon && opts.buyWeapon(k, next)) { tone(784, 0.15, 'triangle', 0.1); setTimeout(() => tone(1175, 0.2, 'triangle', 0.1), 90); renderGunShop(); } });
-      box.appendChild(b);
-    }
-    $('ride-wallet').textContent = coins;
   }
   function frame(now) {
     raf = requestAnimationFrame(frame);
@@ -493,13 +517,14 @@
     $('ride-again').addEventListener('click', () => { $('ride-end').hidden = true; reset(); });
     $('ride-exit').addEventListener('click', stop);
     $('ride-back').addEventListener('click', stop);
+    $('ride-shop').addEventListener('click', () => { if (opts.openShop) opts.openShop(() => { $('ride-wallet').textContent = opts.coins ? opts.coins() : 0; }); });
     window.addEventListener('resize', () => { if (!$('ride').hidden) resize(); });
   }
   let bound = false;
   function start(o) {
     opts = o || {};
     if (!bound) { bind(); bound = true; }
-    loadImgs();
+    loadImgs(); if (root.Gear) root.Gear.preload();
     $('ride').hidden = false; $('ride-end').hidden = true;
     resize(); reset(); held.clear(); applyInput();
     last = performance.now(); cancelAnimationFrame(raf); raf = requestAnimationFrame(frame);

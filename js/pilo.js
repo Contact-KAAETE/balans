@@ -241,7 +241,7 @@
     if (!o.noArmR) part(c, 'armR', LAYOUT.armR.x, LAYOUT.armR.y, 0, o);
     part(c, 'body', LAYOUT.body.x, LAYOUT.body.y, 0, o);
     part(c, 'head', LAYOUT.head.x, LAYOUT.head.y + bob, 0, o);
-    part(c, 'prop', LAYOUT.prop.x, LAYOUT.prop.y + bob, 0, o);
+    if (!o.noProp) part(c, 'prop', LAYOUT.prop.x, LAYOUT.prop.y + bob, 0, o);
   }
   function part(c, name, x, y, rot, o) {
     c.save(); c.translate(x, y); if (rot) c.rotate(rot); PARTS[name](c, o || {}); c.restore();

@@ -533,18 +533,83 @@
   window.addEventListener('keydown', e => { if (e.key === ' ' || e.key === 'Enter') { if (!tut.tap()) start(); } if (e.key === 'r') retry(); });
 
   // ---------- shop: spend balance coins on Pilo ----------
-  const shop = { open: false, from: null };
-  function openShop() {
-    shop.open = true; shop.from = $('overlay').hidden ? null : 'overlay';
-    $('overlay').hidden = true; $('shop').hidden = false; renderShop();
+  const shop = { open: false, from: null, tab: 'parts', onClose: null };
+  function openShop(tab, onClose) {
+    shop.open = true; shop.onClose = onClose || null;
+    shop.from = onClose ? 'over' : $('overlay').hidden ? null : 'overlay';
+    if (typeof tab === 'string') shop.tab = tab;
+    if (!onClose) $('overlay').hidden = true;
+    $('shop').hidden = false; renderShop();
   }
+  window.__openShop = openShop;
   function closeShop() {
     shop.open = false; $('shop').hidden = true;
     if (shop.from === 'overlay') $('overlay').hidden = false;
+    if (shop.onClose) { const f = shop.onClose; shop.onClose = null; f(); }
+  }
+  // ride gear in the save: weapons (levels), wheels + hats (owned, worn)
+  function gearSave() {
+    save.gear = save.gear || { wheels: ['wood'], wheel: 'wood', hats: [], hat: null };
+    save.weapons = save.weapons || {};
+    return save.gear;
+  }
+  window.__gear = () => gearSave();
+  const WEAPON_COST = { rate: [0, 40, 90, 180], damper: [0, 50, 110, 220], spread: [0, 80, 170, 320], power: [0, 60, 130, 260] };
+  function chaChing() { [784, 988, 1319].forEach((f, k) => setTimeout(() => tone(f, 0.25, 'triangle', 0.1), k * 70)); shopFlash = 1; updateCoins(true); }
+  function gearRow(pic, name, desc, btnLabel, enabled, onClick, worn, dotsHtml) {
+    const row = document.createElement('div'); row.className = 'up' + (worn ? ' worn' : '');
+    row.innerHTML = `<img class="pic gear" alt="" src="${pic}"><div class="nm">${name}</div><button class="btn buy" type="button">${btnLabel}</button><div class="ds">${desc}</div>${dotsHtml ? `<div class="dots">${dotsHtml}</div>` : ''}`;
+    const b = row.querySelector('.buy'); b.disabled = !enabled; b.addEventListener('click', onClick);
+    return row;
+  }
+  function renderTabs() {
+    const box = $('shop-tabs'); box.innerHTML = '';
+    for (const t of ['parts', 'weapons', 'wheels', 'hats']) {
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = T('tab.' + t); b.className = shop.tab === t ? 'on' : '';
+      b.addEventListener('click', () => { shop.tab = t; renderShop(); }); box.appendChild(b);
+    }
+  }
+  function renderGearList(list) {
+    const g = gearSave(), coin = n => `<span class="coin"></span>${n}`;
+    if (shop.tab === 'weapons') {
+      let n = 0; for (const k in WEAPON_COST) n += Math.min(3, save.weapons[k] || 0);
+      const gt = n >= 8 ? 4 : n >= 4 ? 3 : n >= 1 ? 2 : 1;
+      for (const k in WEAPON_COST) {
+        const cur = save.weapons[k] || 0, next = WEAPON_COST[k][cur + 1];
+        const dots = [0, 1, 2, 3].map(i => `<i class="${i <= cur ? 'on' : ''}"></i>`).join('');
+        list.appendChild(gearRow(`img/ride/gun${gt}.webp`, T('gun.' + k), T('gund.' + k), next ? coin(next) : T('shop.max'), !!next && save.coins >= next, () => {
+          if (!next || save.coins < next) { sfx.deny(); return; }
+          save.coins -= next; save.weapons[k] = cur + 1; persist(); chaChing(); renderShop();
+        }, false, dots));
+      }
+    } else if (shop.tab === 'wheels') {
+      for (const w of Gear.WHEELS) {
+        const own = g.wheels.includes(w.id), worn = g.wheel === w.id;
+        const label = worn ? T('gear.on') : own ? T('gear.equip') : coin(w.price);
+        list.appendChild(gearRow(`img/gear/wheel-${w.id}.webp`, T('wheel.' + w.id), T('wheeld.' + w.id), label, !worn && (own || save.coins >= w.price), () => {
+          if (!own) { if (save.coins < w.price) { sfx.deny(); return; } save.coins -= w.price; g.wheels.push(w.id); chaChing(); }
+          g.wheel = w.id; persist(); renderShop();
+        }, worn));
+      }
+    } else {
+      for (const h of Gear.HATS) {
+        const own = g.hats.includes(h.id), worn = g.hat === h.id;
+        const label = worn ? T('gear.off') : own ? T('gear.equip') : coin(h.price);
+        list.appendChild(gearRow(`img/gear/hat-${h.id}.webp`, T('hat.' + h.id), T('hatd.' + h.id), label, worn || own || save.coins >= h.price, () => {
+          if (worn) { g.hat = null; persist(); renderShop(); return; }
+          if (!own) { if (save.coins < h.price) { sfx.deny(); return; } save.coins -= h.price; g.hats.push(h.id); chaChing(); }
+          g.hat = h.id; persist(); renderShop();
+        }, worn));
+      }
+    }
   }
   function renderShop() {
     $('shop-coins').textContent = save.coins;
+    renderTabs();
     const list = $('shop-list'); list.innerHTML = '';
+    const parts = shop.tab === 'parts';
+    $('shop-levels').hidden = $('shop-levels-kicker').hidden = !parts || shop.from === 'over';
+    if (!parts) { renderGearList(list); $('shop-look').innerHTML = ''; return; }
     for (const cat of S.PART_CATS) {
       const tier = save.upgrades[cat.id] || 0, cur = cat.parts[tier], nxt = cat.parts[tier + 1];
       const row = document.createElement('div'); row.className = 'up';
@@ -552,7 +617,7 @@
       const label = nxt ? `<span class="coin"></span>${nxt.price}` : T('shop.max');
       const show = nxt || cur;
       row.innerHTML = `<img class="pic" alt="" src="img/parts/${cat.id}-${show.tier}.jpg"><div class="nm">${T('cat.' + cat.id)} <span class="tier">${T('tier.' + tier)}</span></div><button class="btn buy" type="button">${label}</button>
-        <div class="ds">${T('catd.' + cat.id)}. ${T('shop.now')}: ${T('part.' + cur.id)}${nxt ? ' → ' + T('part.' + nxt.id) : ''}</div>
+        <div class="ds">${T('catd.' + cat.id)}. ${T('catr.' + cat.id)}. ${T('shop.now')}: ${T('part.' + cur.id)}${nxt ? ' → ' + T('part.' + nxt.id) : ''}</div>
         <div class="dots">${dots}</div>`;
       const b = row.querySelector('.buy');
       b.disabled = !nxt || save.coins < nxt.price;
@@ -605,7 +670,9 @@
     shopFlash = Math.max(0, shopFlash - dt * 1.5);
     if (shopFlash > 0) { c.fillStyle = `rgba(255,210,122,${shopFlash * 0.35})`; c.beginPath(); c.arc(150, 190, 130 * (1.2 - shopFlash * 0.4), 0, Math.PI * 2); c.fill(); }
     c.translate(150, 200); c.scale(1.75, 1.75); c.rotate(Math.sin(t * 1.3) * 0.05);
-    Pilo.draw(c, { mat, mood: shopFlash > 0.2 ? 'happy' : 'calm', time: t, fx: 1, coreColor: S.SCALE[0], levelColor: S.SCALE[0], propAngle: t * 6, bob: Math.sin(t * 2) * 1.5, armSwing: Math.sin(t * 1.3) * 0.2 });
+    const g = gearSave(), bob = Math.sin(t * 2) * 1.5;
+    Pilo.draw(c, { mat, mood: shopFlash > 0.2 ? 'happy' : 'calm', time: t, fx: 1, coreColor: S.SCALE[0], levelColor: S.SCALE[0], propAngle: t * 6, bob, armSwing: Math.sin(t * 1.3) * 0.2, noProp: !!g.hat });
+    if (window.Gear) Gear.draw(c, g, { spin: t * 2, bob });
   }
 
   // ---------- habitat: Pilo's attic workshop ----------
@@ -1128,11 +1195,12 @@
     $('intro-play').addEventListener('click', e => {
       e.stopPropagation(); audio(); tryLockLandscape();
       Ride.start({ mat: () => mat, muted: () => muted, addCoins: n => { save.coins += n; persist(); updateCoins(true); }, onExit: () => { box.hidden = false; label(); },
-        coins: () => save.coins, weapons: () => (save.weapons = save.weapons || {}),
+        coins: () => save.coins, weapons: () => (save.weapons = save.weapons || {}), gear: () => gearSave(), upgrades: () => save.upgrades,
+        openShop: done => openShop('weapons', done),
         buyWeapon: (k, price) => { if (save.coins < price) return false; save.coins -= price; save.weapons = save.weapons || {}; save.weapons[k] = (save.weapons[k] || 0) + 1; persist(); updateCoins(true); return true; } });
     });
     $('start-lv').addEventListener('click', e => { e.stopPropagation(); leave(); }, true);
-    $('start-up').addEventListener('click', e => { e.stopPropagation(); leave(); openShop(); });
+    $('start-up').addEventListener('click', e => { e.stopPropagation(); openShop('weapons', () => label()); });
     $('start-end').addEventListener('click', e => { e.stopPropagation(); if (!endlessOpen()) { sfx.deny(); return; } leave(); startEndless(); });
 
     $('intro-opt').addEventListener('click', e => { e.stopPropagation(); openOptions(); });

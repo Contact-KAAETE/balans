@@ -93,6 +93,7 @@
         </div>
         <div class="shop-coins"><span class="coin"></span><span id="shop-coins">0</span></div>
       </div>
+      <div class="shop-tabs" id="shop-tabs"></div>
       <div class="shop-body">
         <div class="shop-preview">
           <canvas id="shop-pilo" width="300" height="340"></canvas>
@@ -100,7 +101,7 @@
         </div>
         <div class="shop-list" id="shop-list"></div>
       </div>
-      <div class="kicker shop-sub" data-i18n="shop.levels">LEVELS</div>
+      <div class="kicker shop-sub" id="shop-levels-kicker" data-i18n="shop.levels">LEVELS</div>
       <div class="shop-levels" id="shop-levels"></div>
       <div class="ov-actions">
         <button class="btn go" id="shop-close" type="button" data-i18n="shop.back">Terug</button>
@@ -151,8 +152,8 @@
         <h1 id="ride-end-title"></h1>
         <div class="stars" id="ride-end-stars"></div>
         <p id="ride-end-text"></p>
-        <div class="kicker"><span data-i18n="gun.title">KURKENSCHIETER UPGRADEN</span> · <span class="coin"></span><span id="ride-wallet">0</span></div>
-        <div class="ride-guns" id="ride-guns"></div>
+        <div class="ride-wallet-row"><span class="coin"></span><span id="ride-wallet">0</span>
+          <button class="btn go" id="ride-shop" type="button" data-i18n="ride.shop">Upgradewinkel</button></div>
         <div class="ov-actions">
           <button class="btn ghost" id="ride-back" type="button" data-i18n="ride.back">Terug</button>
           <button class="btn go" id="ride-again" type="button" data-i18n="ride.again">Nog een keer</button>
@@ -193,6 +194,7 @@
   <script src="js/sim.js"></script>
   <script src="js/pilo.js"></script>
   <script src="js/archery.js"></script>
+  <script src="js/gear.js"></script>
   <script src="js/ride.js"></script>
   <script src="js/game.js"></script>
 </body>
