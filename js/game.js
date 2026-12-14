@@ -143,7 +143,7 @@
     cam.oy = cam.cy - view.fy * cam.s + sy;
   }
   function focus(x, y, z) { view.tfx = x; view.tfy = y; view.tzoom = z; }
-  const focusDefault = () => focus(0, -34, 1.22); // close on Pilo; the room fills the rest
+  const focusDefault = () => focus(0, -48, 1.45); // close on Pilo; the room fills the rest
   function updateCamera(dt) {
     const k = 1 - Math.pow(0.02, dt);
     view.fx = lerp(view.fx, view.tfx, k); view.fy = lerp(view.fy, view.tfy, k);
@@ -186,7 +186,23 @@
     phase = 'run'; selectedItem = null; steer.clear(); focusDefault(); updateHud();
     tut.event('started');
   }
-  function retry() { $('overlay').hidden = true; rebuild(); focusDefault(); tut.event('retry'); }
+  function retry() {
+    $('overlay').hidden = true; rebuild(); focusDefault(); tut.event('retry');
+    if (level.endless) { buildTray(); setTimeout(start, 250); } // endless: straight back in
+  }
+  // Endless: plays in the furthest room reached so far.
+  function startEndless() {
+    if (!endlessOpen()) return;
+    const far = S.LEVELS[Math.max(0, S.LEVELS.findIndex((L, i) => !unlocked(i + 1)))] || S.LEVELS[0];
+    levelIdx = S.LEVELS.indexOf(far);
+    level = { ...S.ENDLESS, habitat: far.habitat, element: null };
+    placements = []; selectedItem = null; streaks = [];
+    $('overlay').hidden = true; $('shop').hidden = true;
+    $('lvl-num').textContent = '∞';
+    $('lvl-name').textContent = T('lv.99');
+    rebuild(); buildTray(); resize(); tut.load(level); focusDefault(); drops = []; preloadDecor();
+  }
+  const endlessOpen = () => lvSave(1).completions > 0;
   function setLevel(idx) {
     if (!S.LEVELS[idx] || !unlocked(idx)) return;
     levelIdx = idx; level = S.LEVELS[idx];
@@ -194,7 +210,7 @@
     $('overlay').hidden = true; $('shop').hidden = true;
     $('lvl-num').textContent = level.id;
     $('lvl-name').textContent = T('lv.' + level.id);
-    buildTray(); rebuild(); resize(); tut.load(level); focusDefault(); drops = []; preloadDecor();
+    rebuild(); buildTray(); resize(); tut.load(level); focusDefault(); drops = []; preloadDecor();
   }
 
   // ---------- failures: four different ways to fall ----------
@@ -315,7 +331,7 @@
       }
       const st = [];
       const seen = lvSave(L.id).completions > 0;
-      if (L.intro && !seen) st.push({ t: T('lv.' + L.id), s: T('lv.' + L.id + '.intro'), wait: 'tap', hl: 'wind', cam: focusDefault, lock: true });
+      if (L.intro && (!seen || L.endless)) st.push({ t: T('lv.' + L.id), s: T('lv.' + L.id + '.intro'), wait: 'tap', hl: 'wind', cam: focusDefault, lock: true });
       st.push({ t: T('tut.ready.t'), s: T('tut.ready.s', { n: L.duration }), wait: 'started', hl: 'start', cam: null });
       st.push(END);
       return { st, home: st.length - 2, first: 0 };
@@ -387,7 +403,8 @@
     updateCoins();
     $('tray').classList.toggle('live', phase === 'run');
     $('btn-start').disabled = phase !== 'build' || !tut.allows('start');
-    if (phase === 'build') $('timer').textContent = level.duration + 's';
+    if (phase === 'build') $('timer').textContent = level.endless ? T('endless.best', { s: ((save.endless || {}).best || 0).toFixed(1) }) : level.duration + 's';
+    $('combo').hidden = phase !== 'run';
     updateQueue();
   }
   // Tray = the items Pilo will be handed, in order. They light up when they arrive and show the hand that took them.
@@ -404,7 +421,8 @@
   }
   function buildTray() {
     const wrap = $('parts'); wrap.innerHTML = '';
-    for (const d of S.dropsFor(level)) {
+    const list = level.endless ? (sim ? [...(sim.offer ? [{ item: sim.offer.item.id }] : []), ...sim.queue].slice(0, 4) : []) : S.dropsFor(level);
+    for (const d of list) {
       const it = itemOf(d.item);
       const el = document.createElement('div');
       el.className = 'part'; el.dataset.part = it.id;
@@ -544,6 +562,9 @@
     const nextAt = mat.stage < 10 ? Pilo.totalForStage(mat.stage + 1) - mat.total : 0;
     $('shop-look').innerHTML = `<b>${T('shop.stage', { n: mat.stage })}</b><br>${T('stage.' + mat.stage)}<br>${mat.stage < 10 ? T('shop.next', { n: nextAt, name: T('stage.' + (mat.stage + 1)) }) : T('shop.full')}`;
     const lv = $('shop-levels'); lv.innerHTML = '';
+    { const b = document.createElement('button'); b.type = 'button'; b.className = 'lv endless' + (level.endless ? ' cur' : ''); b.disabled = !endlessOpen();
+      b.innerHTML = `<div class="k">∞</div><div class="n">${T('lv.99')}</div><div class="st">${T('endless.best', { s: ((save.endless || {}).best || 0).toFixed(1).replace('.', ',') })}</div>`;
+      b.addEventListener('click', () => { shop.open = false; startEndless(); }); lv.appendChild(b); }
     S.LEVELS.forEach((L, idx) => {
       const r = save.levels[L.id] || { stars: 0 };
       const b = document.createElement('button'); b.type = 'button';
@@ -895,6 +916,10 @@
     ctx.shadowBlur = 0; ctx.globalAlpha = 1; ctx.fillStyle = g; ctx.fillRect(fromLeft ? 0 : cam.w * 0.88, 0, cam.w * 0.12, cam.h);
     ctx.restore();
   }
+  function popCombo(text, bad) {
+    const el = document.createElement('div'); el.className = 'combo-pop' + (bad ? ' bad' : ''); el.textContent = text;
+    document.body.appendChild(el); setTimeout(() => el.remove(), 1100);
+  }
   function drawOffer() {
     const el = $('offer'), o = phase === 'run' && sim.offer;
     el.hidden = !o; if (!o) return;
@@ -1030,7 +1055,18 @@
     }
     return T('fail.lean');
   }
+  function endlessResult() {
+    save.endless = save.endless || { best: 0, runs: 0 };
+    const sec = sim.t, rec = sec > save.endless.best;
+    save.endless.runs++; if (rec) save.endless.best = sec;
+    const coins = Math.round(sim.comboCoins * 0.35 * (sim.level.coinMul || 1)); // endless pays less per second than the rooms
+    save.coins += coins; persist(); updateCoins(coins > 0);
+    showBanner(rec ? T('endless.record') : sec.toFixed(1).replace('.', ',') + ' s',
+      (rec ? sec.toFixed(1).replace('.', ',') + ' s · ' : T('endless.best', { s: save.endless.best.toFixed(1).replace('.', ',') }) + ' · ') + T('win.coins', { n: coins }) + ' · x' + sim.bestCombo);
+    if (rec) { $('banner').classList.add('record'); [784, 988, 1175, 1568].forEach((f, k) => setTimeout(() => tone(f, 0.2, 'triangle', 0.1), k * 90)); }
+  }
   function showBanner(title, text) {
+    $('banner').classList.remove('record');
     $('bn-title').textContent = title; $('bn-text').textContent = text; $('bn-tap').textContent = T('lose.tap');
     $('banner').hidden = false;
   }
@@ -1046,7 +1082,7 @@
     const rec = lvSave(level.id), first = rec.completions === 0;
     let earn = first ? level.reward + 15 * stars : 5 * stars;
     if (!first && stars > rec.stars) earn += 15 * (stars - rec.stars);
-    earn = Math.round(earn * (sim.level.coinMul || 1));
+    earn = Math.round((earn + sim.comboCoins) * (sim.level.coinMul || 1));
     rec.completions++; rec.stars = Math.max(rec.stars, stars); rec.bestGreen = Math.max(rec.bestGreen, Math.round(green * 100) / 100);
     save.coins += earn; persist();
     setTimeout(() => { updateCoins(true); tone(1175, 0.2, 'triangle', 0.1); }, 1200);
@@ -1084,10 +1120,13 @@
     const label = () => {
       $('start-lv-n').textContent = T('start.level', { n: level.id });
       $('start-lv-name').textContent = T('lv.' + level.id);
+      $('start-end').classList.toggle('locked', !endlessOpen());
+      $('start-end-best').textContent = endlessOpen() ? T('endless.best', { s: ((save.endless || {}).best || 0).toFixed(1).replace('.', ',') }) : T('endless.locked');
     };
     label(); I18N.onChange(label); window.__startLabel = label;
     $('intro-play').addEventListener('click', e => { e.stopPropagation(); leave(); });
     $('start-up').addEventListener('click', e => { e.stopPropagation(); leave(); openShop(); });
+    $('start-end').addEventListener('click', e => { e.stopPropagation(); if (!endlessOpen()) { sfx.deny(); return; } leave(); startEndless(); });
     $('start-lv').addEventListener('click', e => { e.stopPropagation(); leave(); openShop(); setTimeout(() => $('shop-levels').scrollIntoView({ block: 'nearest' }), 50); });
     $('intro-opt').addEventListener('click', e => { e.stopPropagation(); openOptions(); });
     const v = $('intro-video');
@@ -1135,21 +1174,31 @@
       if (sim.input) sim.steered = true;
       placements = sim.events.filter(e => e.type === 'give').map(e => ({ hand: e.hand, item: e.item.id }));
       const key = sim.offer ? sim.offer.at : null;
-      if (key !== offerSeen) { offerSeen = key; if (key !== null) tone(880, 0.12, 'triangle', 0.08); updateQueue(); }
+      if (key !== offerSeen) { offerSeen = key; if (key !== null) tone(880, 0.12, 'triangle', 0.08); if (level.endless) buildTray(); updateQueue(); }
+      // Combo feedback
+      for (let k = fx.comboSeen || 0; k < sim.events.length; k++) {
+        const e = sim.events[k];
+        if (e.type === 'combo') { tone(523 * Math.pow(1.122, e.n), 0.14, 'triangle', 0.09); popCombo('x' + e.n, false); }
+        if (e.type === 'comboLost') { tone(160, 0.22, 'sawtooth', 0.05, 90); popCombo(T('combo.lost'), true); }
+      }
+      fx.comboSeen = sim.events.length;
+      const cb = $('combo'); cb.textContent = 'x' + sim.combo + ' · ' + Math.floor(sim.comboCoins);
+      cb.className = 'combo c' + sim.combo;
       if (fx.autoSeen !== sim.events.length) { fx.autoSeen = sim.events.length; updateQueue(); }
     }
 
     if (phase === 'run') {
-      $('timer').textContent = Math.max(0, level.duration - sim.t).toFixed(1) + 's';
+      $('timer').textContent = level.endless ? sim.t.toFixed(1) + 's' : Math.max(0, level.duration - sim.t).toFixed(1) + 's';
       if (sim.state === 'lost') { phase = 'done'; beginFailure(); }
       else if (sim.state === 'won') { tut.event('won'); finishWin(); }
     }
     if (fx.failAt && !fx.fallAt && clock - fx.failAt > 0.7) fall();
-    if (fx.fallAt && !fx.lostShown && clock - fx.fallAt > 1.9) {
+    if (fx.fallAt && !fx.lostShown && clock - fx.fallAt > (level.endless ? 0.9 : 1.9)) {
       fx.lostShown = true;
       const first = tut.firstRun;
       tut.event('lost');
-      if (!first) showBanner(T('lose.' + (1 + Math.floor(Math.random() * 3))), failText());
+      if (level.endless) endlessResult();
+      else if (!first) showBanner(T('lose.' + (1 + Math.floor(Math.random() * 3))), failText());
     }
     drawShopPilo(clock, dt);
     drawRotatePilo(clock);
@@ -1213,6 +1262,6 @@
   window.addEventListener('resize', resize);
   window.addEventListener('orientationchange', () => setTimeout(resize, 150));
   if (window.visualViewport) window.visualViewport.addEventListener('resize', resize);
-  window.__balans = { place, start, retry, tut, setLevel, openShop, closeShop, buy: id => buy(S.PART_CATS.find(c => c.id === id)), save, get sim() { return sim; }, get phase() { return phase; }, get level() { return level; }, fx };
+  window.__balans = { startEndless, place, start, retry, tut, setLevel, openShop, closeShop, buy: id => buy(S.PART_CATS.find(c => c.id === id)), save, get sim() { return sim; }, get phase() { return phase; }, get level() { return level; }, fx };
   requestAnimationFrame(frame);
 })();

@@ -313,16 +313,16 @@ canvas#game { position: fixed; inset: 0; width: 100%; height: 100%; display: blo
   filter: drop-shadow(0 6px 10px rgba(60,30,5,.45)); animation: logoIn 1s cubic-bezier(.2,.9,.3,1.25) both .15s, logoBob 3.4s ease-in-out 1.2s infinite; pointer-events: none; }
 @keyframes logoIn { from { opacity: 0; transform: translateX(-50%) translateY(-30px) scale(.8); } }
 @keyframes logoBob { 50% { transform: translateX(-50%) translateY(-5px) rotate(-1deg); } }
-.st-row { position: absolute; left: calc(4vw + var(--safe-l)); bottom: calc(5vh + var(--safe-b)); display: flex; align-items: center; gap: 1.2vw; }
+.st-row { position: absolute; left: calc(4vw + var(--safe-l)); bottom: calc(5vh + var(--safe-b)); display: flex; align-items: center; gap: 0.6vw; }
 .plate { position: relative; border: 0; padding: 0; cursor: pointer; background: url(../img/ui/plate1.webp) center / 100% 100% no-repeat;
-  width: min(15vw, 30vh); aspect-ratio: 394 / 240; color: #fbe9c4; font: inherit; font-weight: 900; font-size: clamp(13px, 2.1vw, 22px);
+  width: min(13vw, 27vh); aspect-ratio: 394 / 240; color: #fbe9c4; font: inherit; font-weight: 900; font-size: clamp(13px, 2.1vw, 22px);
   letter-spacing: .03em; text-shadow: 0 2px 0 #4a2a10, 0 0 8px rgba(40,20,5,.6); filter: drop-shadow(0 6px 8px rgba(40,20,5,.45));
   transition: transform .12s; -webkit-tap-highlight-color: transparent; }
 .plate:active { transform: scale(.95) translateY(2px); }
 .plate span { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; padding: 0 12%; line-height: 1.05; }
 .plate small { font-size: .62em; font-weight: 700; opacity: .9; margin-top: 2px; }
 #start-lv { background-image: url(../img/ui/plate2.webp); }
-.plate.play { background-image: url(../img/ui/play.webp); width: min(22vw, 44vh); aspect-ratio: 544 / 240; animation: playPulse 2.2s ease-in-out infinite; }
+.plate.play { background-image: url(../img/ui/play.webp); width: min(19vw, 38vh); aspect-ratio: 544 / 240; animation: playPulse 2.2s ease-in-out infinite; }
 .plate.play span { padding-top: 0; justify-content: flex-end; padding-bottom: 7%; font-size: .0px; } /* the plate's own triangle is the label: language-free */
 @keyframes playPulse { 50% { transform: scale(1.04); } }
 .plate.gear { position: absolute; right: calc(2.5vw + var(--safe-r)); top: calc(3vh + var(--safe-t)); width: min(7vw, 15vh); aspect-ratio: 1; background-image: url(../img/ui/gear.webp); }
@@ -333,3 +333,16 @@ canvas#game { position: fixed; inset: 0; width: 100%; height: 100%; display: blo
 .danger { position: fixed; inset: 0; pointer-events: none; z-index: 4; opacity: 0; transition: opacity .12s;
   box-shadow: inset 0 0 0 4px rgba(255,40,60,.9), inset 0 0 70px 24px rgba(255,30,50,.65); animation: dangerPulse .5s ease-in-out infinite; }
 @keyframes dangerPulse { 50% { box-shadow: inset 0 0 0 6px rgba(255,40,60,1), inset 0 0 110px 34px rgba(255,30,50,.8); } }
+
+/* combo multiplier + endless */
+.combo { margin-left: 10px; padding: 2px 9px; border-radius: 999px; font-weight: 900; font-size: 13px; color: #2a1a08; background: #9fe7a8; transition: transform .15s; }
+.combo[hidden] { display: none; }
+.combo.c2 { background: #c8f07a; } .combo.c3 { background: #ffe14d; } .combo.c4 { background: #ffb347; transform: scale(1.08); } .combo.c5 { background: #ff7a3d; color: #fff; transform: scale(1.15); box-shadow: 0 0 14px rgba(255,122,61,.8); }
+.combo-pop { position: fixed; left: 50%; top: 34%; transform: translate(-50%, -50%); z-index: 7; pointer-events: none; font-size: clamp(30px, 8vh, 56px); font-weight: 900;
+  color: #ffe14d; text-shadow: 0 3px 0 #6a3a00, 0 0 18px rgba(255,200,60,.8); animation: comboPop 1.1s ease-out forwards; }
+.combo-pop.bad { color: #ff6b7a; font-size: clamp(18px, 5vh, 30px); text-shadow: 0 2px 0 #4a0010; }
+@keyframes comboPop { 0% { opacity: 0; transform: translate(-50%, -30%) scale(.5); } 20% { opacity: 1; transform: translate(-50%, -50%) scale(1.15); } 100% { opacity: 0; transform: translate(-50%, -110%) scale(1); } }
+.banner.record .bn-title { color: #ffe14d; text-shadow: 0 0 24px rgba(255,210,60,.9); }
+#start-end { background-image: url(../img/ui/plate1.webp); }
+#start-end.locked { filter: grayscale(.8) brightness(.8) drop-shadow(0 6px 8px rgba(40,20,5,.45)); }
+.lv.endless .k { font-size: 18px; color: #ffd27a; }

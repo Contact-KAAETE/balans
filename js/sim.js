@@ -273,23 +273,38 @@
   // Play style (Martin, 2026-12-13): the player balances Pilo by holding left or right, which slides his
   // counterweight. Items are handed to him during the attempt; the player taps the hand that takes them.
   // If nobody chooses in time he grabs it with the hand on the side he is leaning to.
-  const CONTROL = { ctrlMax: 180, assist: 0.6, offerTime: 2.4, capMul: 1.6, slew: 8, damp: 160, tip: 1.3 };
+  const CONTROL = { ctrlMax: 190, assist: 0.45, offerTime: 2.1, capMul: 1.6, slew: 9, damp: 140, tip: 1.9, comboStep: 3, comboMax: 5, comboRate: 0.6 };
   // Difficulty per room (Martin, 2026-12-14: more tension, he should tip faster). 0 = attic, 1 = street.
   // Surprise gusts come with a short warning (warn seconds) so the player can brace.
-  const HARD = [0, 0.06, 0.2, 0.4, 0.55, 0.75, 1];
+  const HARD = [0.1, 0.22, 0.36, 0.52, 0.66, 0.82, 1];
   function gustPlan(level, seed) {
-    const h = HARD[Math.min(HARD.length - 1, level.id - 1)] ?? 0.5;
+    const H = level.endless ? (t => Math.min(1.6, t / 100)) : (() => HARD[Math.min(HARD.length - 1, level.id - 1)] ?? 0.5);
     let r = seed >>> 0 || 1; const rnd = () => ((r = (r * 1664525 + 1013904223) >>> 0) / 4294967296);
-    const out = []; let t = 3 + rnd() * 2;
-    const gap = 5.2 - 2.4 * h;
-    while (t < level.duration - 1) {
+    const out = []; let t = (level.endless ? 7 : 3) + rnd() * 2;
+    const end = level.endless ? 900 : level.duration - 1;
+    while (t < end) {
+      const h = H(t), gap = 5.2 - 2.6 * h;
       out.push({ t, dir: rnd() < 0.5 ? -1 : 1, power: 60 + 70 * h + rnd() * 30, len: 0.7 + rnd() * 0.5, warn: 0.9 - 0.3 * h });
       t += gap * (0.75 + rnd() * 0.6);
     }
     return out;
   }
-  function dropsFor(level) {
+  // Endless mode (Martin, 2026-12-14): it keeps getting harder; the score is how long Pilo stays up.
+  const ENDLESS = {
+    id: 99, endless: true, name: 'Eindeloos', habitat: 'zolder', budget: 0, duration: Infinity, failAngle: 24, greenAngle: 6,
+    pilo: { mass: 3, comH: 55, gyroMax: 100, kp: 1000, kd: 420, ki: 500 },
+    hands: [{ id: 'L', x: -49, y: -29, cap: 1.3 }, { id: 'R', x: 49, y: -29, cap: 1.3 }],
+    wind: { mode: 'switch', base: 55, gust: 0.5, h: 60, seq: [4.2, 3.1, 5.0, 2.6, 3.8, 2.2, 4.4, 1.9, 3.3, 2.8] },
+    items: [], reward: 0, stars: [0.5, 0.7], intro: true,
+  };
+  function dropsFor(level, seed) {
     if (level.drops) return level.drops;
+    if (level.endless) {
+      let r = (seed >>> 0) || 7; const rnd = () => ((r = (r * 1103515245 + 12345) >>> 0) / 4294967296);
+      const out = []; let t = 3;
+      while (t < 900) { out.push({ t, item: level.items[Math.floor(rnd() * level.items.length)].id }); t += 5.5 + rnd() * 2; }
+      return out;
+    }
     const n = level.items.length, d = level.duration;
     return level.items.map((it, i) => ({ t: n > 1 ? 2.5 + i * (d - 6) / (n - 1) : 3, item: it.id }));
   }
@@ -299,7 +314,8 @@
     if (!a || a.broken) a = Object.values(sim.arms).find(x => !x.broken);
     if (!a) { sim.offer = null; return false; }
     const it = { ...o.item };
-    if (a.item) { it.mass += a.item.mass; it.stack = (a.item.stack || 1) + 1; it.fill = it.fill || a.item.fill; it.maxMass = Math.max(it.maxMass || 0, a.item.maxMass || 0) + (it.fill ? it.mass : 0); }
+    if (a.item && sim.level.endless) { /* endless: the new thing replaces what he held */ }
+    else if (a.item) { it.mass += a.item.mass; it.stack = (a.item.stack || 1) + 1; it.fill = it.fill || a.item.fill; it.maxMass = Math.max(it.maxMass || 0, a.item.maxMass || 0) + (it.fill ? it.mass : 0); }
     a.item = it; a.over = 0;
     sim.events.push({ t: sim.t, type: 'give', hand: a.id, item: o.item, auto: !!o.auto });
     sim.offer = null;
@@ -316,9 +332,10 @@
     return {
       level, arms, theta: 0, omega: 0, integ: 0, gyro: 0, wind: 0, t: 0,
       state: 'running', cause: '', events: [], greenTime: 0, balance: 0, side: 0,
-      live, input: 0, ctrl: 0, offer: null, queue: live ? dropsFor(level).map(d => ({ ...d })) : [],
+      live, input: 0, ctrl: 0, offer: null, queue: live ? dropsFor(level, level.seed ?? Math.floor(Math.random() * 1e9)).map(d => ({ ...d })) : [],
+      combo: 1, comboT: 0, comboCoins: 0, comboLost: 0, bestCombo: 1,
       gusts: live ? gustPlan(level, level.seed ?? Math.floor(Math.random() * 1e9)) : [], warn: null, surprise: 0,
-      hard: HARD[Math.min(HARD.length - 1, level.id - 1)] ?? 0.5,
+      hard: level.endless ? 0 : HARD[Math.min(HARD.length - 1, level.id - 1)] ?? 0.5,
     };
   }
 
@@ -341,7 +358,8 @@
   function step(sim, dt) {
     const L = sim.level, P = L.pilo;
     sim.t += dt;
-    let W = sim.state === 'running' ? windTorque(L, sim.t) * Math.cos(sim.theta) : 0;
+    if (L.endless) sim.hard = Math.min(1.6, sim.t / 100);
+    let W = sim.state === 'running' ? windTorque(L, sim.t) * Math.cos(sim.theta) * (L.endless ? 0.75 + sim.t / 60 : 1) : 0;
     // Surprise gusts: announced shortly before (sim.warn), then a hard shove.
     sim.warn = null; sim.surprise = 0;
     if (sim.live && sim.state === 'running') for (const g of sim.gusts) {
@@ -396,13 +414,25 @@
     sim.side = Math.abs(deg) > 0.4 ? Math.sign(deg) : Math.sign(-u) || 0;
 
     if (sim.state === 'running') {
-      if (Math.abs(deg) <= L.greenAngle) sim.greenTime += dt;
+      if (Math.abs(deg) <= L.greenAngle) {
+        sim.greenTime += dt;
+        // Combo: every few seconds in the green raises the multiplier; coins trickle in at that rate.
+        sim.comboT += dt;
+        const c = Math.min(CONTROL.comboMax, 1 + Math.floor(sim.comboT / CONTROL.comboStep));
+        if (c > sim.combo) sim.events.push({ t: sim.t, type: 'combo', n: c });
+        sim.combo = c; sim.bestCombo = Math.max(sim.bestCombo, c);
+        sim.comboCoins += dt * CONTROL.comboRate * c;
+      } else if (sim.comboT > 0) {
+        if (sim.combo > 1) { sim.comboLost = sim.t; sim.events.push({ t: sim.t, type: 'comboLost', n: sim.combo }); }
+        sim.comboT = 0; sim.combo = 1;
+      }
       if (Math.abs(deg) > L.failAngle) { sim.state = 'lost'; sim.cause = sim.events.some(e => e.type === 'arm') ? 'arm' : 'tip'; }
       else if (sim.t >= L.duration) sim.state = 'won';
     }
   }
 
-  const api = { DEG, STEPS, SCALE, CONTROL, HARD, gustPlan, give, dropsFor, step, LEVELS, PART_CATS, MAX_TIER, partOf, applyUpgrades, createSim, windTorque, gustProfile, colourStep };
+  ENDLESS.items = (() => { const seen = {}, out = []; for (const L of LEVELS) for (const it of L.items) if (!seen[it.id] && !it.fill && it.mass <= 1.3) { seen[it.id] = 1; out.push(it); } return out; })();
+  const api = { DEG, STEPS, SCALE, CONTROL, HARD, ENDLESS, gustPlan, give, dropsFor, step, LEVELS, PART_CATS, MAX_TIER, partOf, applyUpgrades, createSim, windTorque, gustProfile, colourStep };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.BalansSim = api;
 })(typeof window !== 'undefined' ? window : globalThis);
